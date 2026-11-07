@@ -86,6 +86,11 @@ struct EverDrivePro : Interface {
   static constexpr u64 Window = Thread::Second / 1'000'000;  //1 us: a 68000 bus cycle is 0.5 us
   static auto near(u64 a, u64 b) -> bool { return (a > b ? a - b : b - a) <= Window; }
 
+  //Sapphire CD32X's Arcade Card engine (arcade-card-engine.hpp): on with ARES_ACE=1, as a cart whose
+  //mega-pro.rbf is Sapphire's (krikzz's SSF mapper + the engine in cart 0x1C0000-0x1FFFFF)
+  ArcadeCardEngine ace;
+  boolean aceOn;
+
   static constexpr u32 SaveBank = 31;
 
   //The cart's FPGA configuration, mega-pro.rbf (7 Nov 2026, Metal Slug CD32X docs/14 and fpga/README_FOR_AI.md):
@@ -208,6 +213,10 @@ struct EverDrivePro : Interface {
   }
 
   auto read(n1 upper, n1 lower, n24 address, n16 data) -> n16 override {
+    if(aceOn) {
+      n22 local = address;
+      if(local >= 0x1c0000) if(local < 0x200000) return ace.access(local - 0x1c0000, ram, ram.size());
+    }
     u32 word = offset(address) >> 1;
     if(!cpu.active()) {  //an SH2 (the 68000 reads through Bus / the 32X wrapper on its own thread)
       u64 now = m32x.shm.active() ? m32x.shm.clock() : m32x.shs.clock();
@@ -298,6 +307,8 @@ struct EverDrivePro : Interface {
   }
 
   auto power(bool reset) -> void override {
+    if(auto e = getenv("ARES_ACE")) aceOn = e[0] == '1';
+    ace.reset();
     for(u32 n : range(8)) bank[n] = n;
     mode32x = 0;
     led = 0;
