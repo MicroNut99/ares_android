@@ -90,6 +90,7 @@ struct EverDrivePro : Interface {
   //mega-pro.rbf is Sapphire's (krikzz's SSF mapper + the engine in cart 0x1C0000-0x1FFFFF)
   ArcadeCardEngine ace;
   boolean aceOn;
+  SapphireCells cells;   //(Sapphire docs/29: ARES_CELLS, a test model of the FPGA's cell store)
 
   static constexpr u32 SaveBank = 31;
 
@@ -213,6 +214,17 @@ struct EverDrivePro : Interface {
   }
 
   auto read(n1 upper, n1 lower, n24 address, n16 data) -> n16 override {
+    if(cells.on) {
+      n22 local = address;
+      if(local >= SapphireCells::LiveAt && local < SapphireCells::End) return cells.readStore(local);
+      if(local >= 0x1c0000 && local < 0x200000) {
+        u32 off = local - 0x1c0000, r = off >> 1 & 0xff;
+        if(off & 0x20000) cells.write(r, off >> 9 & 0xff, [&](u32 l) -> u16 { return ram[offset(l) >> 1]; });
+        else if(!cells.live_) {}
+        else if(r == 0xc7) return cells.bits();
+        else if(r == 0xc9) return (n16)cells.lockedAt;
+      }
+    }
     if(aceOn) {
       n22 local = address;
       if(local >= 0x1c0000) if(local < 0x200000) {
@@ -316,6 +328,7 @@ struct EverDrivePro : Interface {
   auto power(bool reset) -> void override {
     if(auto e = getenv("ARES_ACE")) aceOn = e[0] == '1';
     ace.reset();
+    cells.power();
     for(u32 n : range(8)) bank[n] = n;
     mode32x = 0;
     led = 0;
