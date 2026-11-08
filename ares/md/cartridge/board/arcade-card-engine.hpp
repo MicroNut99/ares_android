@@ -16,11 +16,14 @@ struct ArcadeCardEngine {
   n32 latch;
   n4 shiftBits, rotateBits;
   n16 unit[32];
+  n24 pokeAddress;
+  i32 poked = -1;                //the byte the last access wrote (the board invalidates it), or -1
 
   auto reset() -> void {
     for(auto& p : port) p = {};
     latch = 0; shiftBits = 0; rotateBits = 0;
     for(auto& u : unit) u = 0xffff;
+    pokeAddress = 0; poked = -1;
   }
 
   static auto index(const Port& p) -> u32 {
@@ -41,6 +44,7 @@ struct ArcadeCardEngine {
   //a read of the window at offset off; ram: the cart's 16 MB as words, big-endian
   template<typename Ram> auto access(u32 off, Ram& ram, u32 words) -> n16 {
     u32 r = off >> 1 & 0xff;
+    poked = -1;
     if(!(off & 0x20000)) {
       if(r < 0x80) {
         auto& p = port[r >> 4 & 3];
@@ -96,6 +100,16 @@ struct ArcadeCardEngine {
     } else if(r < 0xc0) {
       if(r & 1) unit[r >> 1 & 31].byte(1) = v; else unit[r >> 1 & 31].byte(0) = v;
     } else if(r == 0xc0) shiftBits = v & 15;
+    else if(r >= 0xc2 && r <= 0xc4) pokeAddress.byte(r - 0xc2) = v;
+    else if(r == 0xc5) {  //the poke (Sapphire docs/11): v into the cart, not bank 31, not this window
+      u32 a = pokeAddress;
+      if(a < 0xf80000 && (a < 0x1c0000 || a >= 0x200000)) {
+        u32 w = (a >> 1) & (words - 1);
+        if(a & 1) ram[w].byte(0) = v; else ram[w].byte(1) = v;
+        poked = a;
+      }
+      pokeAddress = pokeAddress + 1;
+    }
     else if(r == 0xc1) rotateBits = v & 15;
     else if(r >= 0xe0) {
       switch(r & 0x1f) {

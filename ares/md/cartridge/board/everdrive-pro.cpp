@@ -215,7 +215,14 @@ struct EverDrivePro : Interface {
   auto read(n1 upper, n1 lower, n24 address, n16 data) -> n16 override {
     if(aceOn) {
       n22 local = address;
-      if(local >= 0x1c0000) if(local < 0x200000) return ace.access(local - 0x1c0000, ram, ram.size());
+      if(local >= 0x1c0000) if(local < 0x200000) {
+        n16 d = ace.access(local - 0x1c0000, ram, ram.size());
+        if(ace.poked >= 0) {  //a poke: the windows that show it see the new byte (the SH2s' code included)
+          u32 word = (u32)ace.poked >> 1;
+          for(u32 n : range(8)) if(bank[n] == word >> 18) invalidate(n << 19 | (word << 1 & 0x7ffff), 2);
+        }
+        return d;
+      }
     }
     u32 word = offset(address) >> 1;
     if(!cpu.active()) {  //an SH2 (the 68000 reads through Bus / the 32X wrapper on its own thread)
