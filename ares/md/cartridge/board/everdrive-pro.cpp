@@ -230,6 +230,7 @@ struct EverDrivePro : Interface {
           }
           cells.write(r, v, [&](u32 l) -> u16 { return ram[offset(l) >> 1]; });
         }
+        else if(huc.on && r == 0xcc) return (n16)huc.samples;   //(docs/44: the PWM samples written so far)
         else if(!cells.live_) {}
         else if(r == 0xc7) return cells.bits();
         else if(r == 0xc9) return (n16)cells.lockedAt;

@@ -15,14 +15,18 @@ struct SapphireHuc {
   u32 lead = 4;
   u16 pad = 0, padLow = 0;
   int (*frameFn)(u16, const u32**) = nullptr;
+  int (*audioFn)(const s16**) = nullptr;
+  u32 samples = 0;            //(docs/44: PWM samples written to the ring at cart 0x3F0000, 32,768 of them; register 0xcc)
+  static constexpr u32 PwmCycle = 1044;
 
   auto power() -> void {
-    on = false; produced = 0; pictures = 0; pad = 0;
+    on = false; produced = 0; pictures = 0; pad = 0; samples = 0;
     auto so = getenv("ARES_HUCHOST"); if(!so) return;
     void* h = dlopen(so, RTLD_NOW | RTLD_LOCAL);
     if(!h) { fprintf(stderr, "huchost: %s\n", dlerror()); return; }
     auto init = (int (*)(const char*, const char*))dlsym(h, "huchost_init");
     frameFn = (int (*)(u16, const u32**))dlsym(h, "huchost_frame");
+    audioFn = (int (*)(const s16**))dlsym(h, "huchost_audio");
     if(!init || !frameFn || !init(getenv("ARES_HUC_STATE"), getenv("ARES_HUC_TRACK"))) { fprintf(stderr, "huchost: not started\n"); return; }
     if(auto e = getenv("ARES_HUC_LEAD")) lead = atoi(e);
     on = true;
@@ -32,6 +36,14 @@ struct SapphireHuc {
   template<typename Put> auto produce(u32 want, Put put) -> void {
     while(on && pictures < want) {
       const u32* e = nullptr; int n = frameFn(pad, &e);
+      if(audioFn) {   //(docs/44) the frame's sound as the PWM's pulse widths, 1..cycle-1 about the middle
+        const s16* a = nullptr; int na = audioFn(&a);
+        for(int i = 0; i < na; i++) {
+          s32 w = PwmCycle / 2 + (s32)a[i] * (s32)(PwmCycle / 2 - 2) / 32768;
+          put(0x3f0000 + (samples & 0x7fff) * 2, (u16)w);
+          samples++;
+        }
+      }
       for(int i = 0; i < n; i++) {
         u32 l = 0x200000 + (u32)(produced % Ring) * 4, x = e[i];
         put(l, (u16)((x & 0xff) << 8 | (x >> 8 & 0xff)));          //(little-endian, as the files the PC wrote)
