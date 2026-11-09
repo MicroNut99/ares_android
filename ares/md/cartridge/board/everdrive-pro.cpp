@@ -91,6 +91,7 @@ struct EverDrivePro : Interface {
   ArcadeCardEngine ace;
   boolean aceOn;
   SapphireCells cells;   //(Sapphire docs/29: ARES_CELLS, a test model of the FPGA's cell store)
+  SapphireHuc huc;       //(Sapphire docs/40: ARES_HUCHOST, the cart CPU's stand-in writing the FIFO live)
 
   static constexpr u32 SaveBank = 31;
 
@@ -219,7 +220,16 @@ struct EverDrivePro : Interface {
       if(local >= SapphireCells::LiveAt && local < SapphireCells::End) return cells.readStore(local);
       if(local >= 0x1c0000 && local < 0x200000) {
         u32 off = local - 0x1c0000, r = off >> 1 & 0xff;
-        if(off & 0x20000) cells.write(r, off >> 9 & 0xff, [&](u32 l) -> u16 { return ram[offset(l) >> 1]; });
+        if(off & 0x20000) {
+          u32 v = off >> 9 & 0xff;
+          if(huc.write(r, v)) return data;
+          if(huc.on && (r == 0xca || r == 0xcb)) {   //(the pictures the SH2 will want: written before the store reads them)
+            u32 at = r == 0xca ? cells.sh2At + (u8)(v - cells.sh2At) : 0;
+            huc.produce(at + huc.lead, [&](u32 l, u16 w) { ram.write(offset(l) >> 1, w); invalidate(offset(l), 2); });
+            cells.liveTotal = huc.produced;
+          }
+          cells.write(r, v, [&](u32 l) -> u16 { return ram[offset(l) >> 1]; });
+        }
         else if(!cells.live_) {}
         else if(r == 0xc7) return cells.bits();
         else if(r == 0xc9) return (n16)cells.lockedAt;
@@ -328,7 +338,9 @@ struct EverDrivePro : Interface {
   auto power(bool reset) -> void override {
     if(auto e = getenv("ARES_ACE")) aceOn = e[0] == '1';
     ace.reset();
+    huc.power();
     cells.power();
+    if(huc.on) cells.liveFifo(huc.produced);
     for(u32 n : range(8)) bank[n] = n;
     mode32x = 0;
     led = 0;

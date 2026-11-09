@@ -1,0 +1,50 @@
+//Sapphire CD32X's CPU in the cart, a stand-in (github.com/MicroNut99/Sapphire_CD32X docs/40). The real cart runs the
+//game on its FPGA's HuC6280 and writes the FIFO of the video chips' writes (docs/20-24); ares has no model of that
+//FPGA, so with ARES_HUCHOST=<huchost.so> (tools/m3_huchost.sh: the 32X runtime's own C as a library) the board runs
+//the game itself from ARES_HUC_STATE=<DXS1 state>, its data track's sectors from ARES_HUC_TRACK=<image>, and writes
+//the FIFO into a ring at cart 0x200000-0x3EFFFF (window 1, page 1), a picture at a time, up to ARES_HUC_LEAD (4)
+//pictures past the count the SH2 writes to register 0xca. The cell store model (sapphire-cells.hpp) reads the same
+//ring. The pad: the SH2 writes registers 0xcd (low byte) and 0xce (high byte) of the libretro mask, as it would the
+//FPGA's pad register. Not the hardware: the FPGA is checked in its own simulations (fpga/huc).
+#include <dlfcn.h>
+struct SapphireHuc {
+  static constexpr u32 Ring = 0x1f0000 / 4;   //(entries)
+  bool on = false;
+  u64 produced = 0;            //entries written
+  u32 pictures = 0;            //pictures written
+  u32 lead = 4;
+  u16 pad = 0, padLow = 0;
+  int (*frameFn)(u16, const u32**) = nullptr;
+
+  auto power() -> void {
+    on = false; produced = 0; pictures = 0; pad = 0;
+    auto so = getenv("ARES_HUCHOST"); if(!so) return;
+    void* h = dlopen(so, RTLD_NOW | RTLD_LOCAL);
+    if(!h) { fprintf(stderr, "huchost: %s\n", dlerror()); return; }
+    auto init = (int (*)(const char*, const char*))dlsym(h, "huchost_init");
+    frameFn = (int (*)(u16, const u32**))dlsym(h, "huchost_frame");
+    if(!init || !frameFn || !init(getenv("ARES_HUC_STATE"), getenv("ARES_HUC_TRACK"))) { fprintf(stderr, "huchost: not started\n"); return; }
+    if(auto e = getenv("ARES_HUC_LEAD")) lead = atoi(e);
+    on = true;
+    fprintf(stderr, "huchost: on\n");
+  }
+  //pictures up to `want`: the game run a frame at a time, its entries into the ring (put(local, word))
+  template<typename Put> auto produce(u32 want, Put put) -> void {
+    while(on && pictures < want) {
+      const u32* e = nullptr; int n = frameFn(pad, &e);
+      for(int i = 0; i < n; i++) {
+        u32 l = 0x200000 + (u32)(produced % Ring) * 4, x = e[i];
+        put(l, (u16)((x & 0xff) << 8 | (x >> 8 & 0xff)));          //(little-endian, as the files the PC wrote)
+        put(l + 2, (u16)((x >> 16 & 0xff) << 8 | (x >> 24 & 0xff)));
+        produced++;
+        if((x >> 28) == 5) { pictures++; if(getenv("ARES_HUC_LOG") && pictures % 300 == 0) fprintf(stderr, "huchost: %u pictures, %llu entries, pad %04x\n", pictures, (unsigned long long)produced, (unsigned)pad); }
+      }
+    }
+  }
+  auto write(u32 r, u32 v) -> bool {
+    if(!on) return false;
+    if(r == 0xcd) { padLow = v; return true; }
+    if(r == 0xce) { pad = (u16)(v << 8 | padLow); return true; }
+    return false;
+  }
+};

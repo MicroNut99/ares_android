@@ -17,6 +17,7 @@ struct SapphireCells {
   bool locked = false, armed = false, on = false;
   u32 fifoBytes = 0, cursor = 0, lead = 1, group = 0;
   u32 fifoAddr = 0;          //the model's VRAM address (FIFO type 2)
+  u64 liveTotal = 0; bool liveRing = false;   //(docs/40: the FIFO a ring the stand-in CPU writes - its entries so far)
   u64 freezes = 0;
 
   auto row(u32 c, u32 y) -> void {
@@ -90,7 +91,7 @@ struct SapphireCells {
   template<typename Ram> auto frame(u32 k8, Ram ram) -> void {
     sh2At += (u8)(k8 - sh2At);
     if(getenv("ARES_CELLS_LOG") && getenv("ARES_CELLS_LOG")[0] == '2') fprintf(stderr, "cells: sh2 at %u\n", sh2At);
-    u32 total = fifoBytes / 4;
+    u64 total = liveRing ? liveTotal : fifoBytes / 4;
     while(cursor < total && boundaries < sh2At + lead) {
       u32 e = entry(cursor++, ram); u32 t = e >> 28, d = e & 0xffff;
       if(t == 2) fifoAddr = d;
@@ -99,7 +100,7 @@ struct SapphireCells {
     }
   }
   template<typename Ram> auto entry(u32 i, const Ram& ram) -> u32 {   //(the file is little-endian, as the PC wrote it)
-    u32 l = 0x200000 + i * 4;         //(ram: a functor from the cart's local address to its word, through the banks)
+    u32 l = 0x200000 + (liveRing ? i % (0x1f0000 / 4) : i) * 4;   //(ram: a functor from the cart's local address to its word, through the banks)
     u16 a = ram(l), b = ram(l + 2);   //big-endian words of the file's bytes
     u32 bytes = (u32)a << 16 | b;     //bytes 0..3 of the entry
     return (bytes >> 24 & 0xff) | (bytes >> 8 & 0xff00) | (bytes << 8 & 0xff0000) | (bytes << 24);
@@ -111,5 +112,6 @@ struct SapphireCells {
     if(off + 1 >= 512 * Cell) return 0;
     return s[off] << 8 | s[off + 1];
   }
+  auto liveFifo(u64 total) -> void { liveRing = true; liveTotal = total; }
   auto bits() -> n16 { n16 v = 0; for(u32 i : range(16)) if(isFrozen[(group * 16 + i) & 511]) v.bit(i) = 1; return v; }
 };

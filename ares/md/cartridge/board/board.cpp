@@ -15,6 +15,7 @@ static urrfx::Engine* urrFx = nullptr;
 #include "ram-cart.cpp"
 #include "arcade-card-engine.hpp"
 #include "sapphire-cells.hpp"
+#include "sapphire-huchost.hpp"
 #include "everdrive-pro.cpp"
 #include "mega-32x.cpp"
 #include "debugger.cpp"
