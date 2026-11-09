@@ -223,7 +223,7 @@ struct EverDrivePro : Interface {
         if(off & 0x20000) {
           u32 v = off >> 9 & 0xff;
           if(cells.live_ && huc.write(r, v)) return data;   //(the pad only after the unlock: a start-up scan of the window wrote it 0-255)
-          if(huc.on && (r == 0xca || r == 0xcb)) {   //(the pictures the SH2 will want: written before the store reads them)
+          if(huc.on && cells.live_ && (r == 0xca || r == 0xcb)) {   //(docs/46: only after the unlock - the start-up scan wrote 0xca 0-255, and the pictures it made went into the ring before the disc's loads; the pictures the SH2 will want: written before the store reads them)
             u32 at = r == 0xca ? cells.sh2At + (u8)(v - cells.sh2At) : 0;
             huc.produce(at + huc.lead, [&](u32 l, u16 w) { ram.write(offset(l) >> 1, w); invalidate(offset(l), 2); });
             cells.liveTotal = huc.produced;
@@ -341,7 +341,7 @@ struct EverDrivePro : Interface {
     ace.reset();
     huc.power();
     cells.power();
-    if(huc.on) cells.liveFifo(huc.produced);
+    if(huc.on) { cells.liveFifo(huc.produced); if(getenv("ARES_HUC_VCHECK")) { cells.checkAt = huc.vramAt; cells.checkPic = huc.vramPic; } }
     for(u32 n : range(8)) bank[n] = n;
     mode32x = 0;
     led = 0;
