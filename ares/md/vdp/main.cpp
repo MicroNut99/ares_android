@@ -75,7 +75,7 @@ template<bool _h40, bool _refresh> auto VDP::tick() -> void {
 
 auto VDP::vblankcheck() -> void {
   if(v28()) {
-    if(vcounter() == 0x0e0) vblank(1);
+    if(vcounter() == 0x0e0) { vblank(1); diagFrames++; }
     if(vcounter() == 0x1ff) vblank(0);
   }
   if(v30()) {

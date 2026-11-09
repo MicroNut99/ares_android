@@ -57,8 +57,13 @@ auto VDP::FIFO::run() -> bool {
     vdp.vram.writeByte(slots[0].address | 1, slots[0].data.byte(0));
   else if(slots[0].target == 3)
     vdp.cram.write(slots[0].address >> 1, slots[0].data);
-  else if(slots[0].target == 5)
+  else if(slots[0].target == 5) {
+    //(DIAG, Sapphire CD32X docs/35: ARES_VSRAM_LOG=<from frame> prints VSRAM 0's writes with the line they land on)
+    static s64 from = getenv("ARES_VSRAM_LOG") ? atoll(getenv("ARES_VSRAM_LOG")) : -1;
+    if(from >= 0 && (slots[0].address >> 1) == 0 && (s64)vdp.diagFrames >= from)
+      fprintf(stderr, "vsram0 frame %llu line %u = %03x\n", (unsigned long long)vdp.diagFrames, (u32)vdp.vcounter(), (u32)(slots[0].data & 0x3ff));
     vdp.vsram.write(slots[0].address >> 1, slots[0].data);
+  }
   else
     debug(unusual, "[VDP::FIFO] write target = 0x", hex(slots[0].target));
 
