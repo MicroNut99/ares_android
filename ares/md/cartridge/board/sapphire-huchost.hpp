@@ -55,8 +55,8 @@ struct SapphireHuc {
   }
   auto write(u32 r, u32 v) -> bool {
     if(!on) return false;
-    if(r == 0xcd) { padLow = v; return true; }
-    if(r == 0xce) { pad = (u16)(v << 8 | padLow); return true; }
+    if(r == 0xcd) { padLow = v; if(getenv("ARES_HUC_LOG2")) fprintf(stderr, "huchost: w cd %02x\n", v); return true; }
+    if(r == 0xce) { u16 p = (u16)(v << 8 | padLow); if(p != pad && getenv("ARES_HUC_LOG")) fprintf(stderr, "huchost: pad %04x at picture %u\n", p, pictures); pad = p; return true; }
     return false;
   }
 };

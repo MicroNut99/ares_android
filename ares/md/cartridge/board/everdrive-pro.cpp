@@ -222,7 +222,7 @@ struct EverDrivePro : Interface {
         u32 off = local - 0x1c0000, r = off >> 1 & 0xff;
         if(off & 0x20000) {
           u32 v = off >> 9 & 0xff;
-          if(huc.write(r, v)) return data;
+          if(cells.live_ && huc.write(r, v)) return data;   //(the pad only after the unlock: a start-up scan of the window wrote it 0-255)
           if(huc.on && (r == 0xca || r == 0xcb)) {   //(the pictures the SH2 will want: written before the store reads them)
             u32 at = r == 0xca ? cells.sh2At + (u8)(v - cells.sh2At) : 0;
             huc.produce(at + huc.lead, [&](u32 l, u16 w) { ram.write(offset(l) >> 1, w); invalidate(offset(l), 2); });
