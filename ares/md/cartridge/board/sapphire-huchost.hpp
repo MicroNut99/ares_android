@@ -42,6 +42,10 @@ struct SapphireHuc {
       const u32* e = nullptr; int n = frameFn(pad, &e);
       if(audioFn) {   //(docs/44) the frame's sound as the PWM's pulse widths, 1..cycle-1 about the middle
         const s16* a = nullptr; int na = audioFn(&a);
+        if(auto w = getenv("ARES_HUC_WAV")) {   //DIAG (docs/48): the stand-in's sound in the game's time - raw s16, 22,044 Hz, and its count a frame (<w>.n, u16)
+          static FILE *f, *fn; if(!f) { f = fopen(w, "wb"); string nn = {w, ".n"}; fn = fopen(nn, "wb"); }
+          if(f) { fwrite(a, 2, na, f); u16 k = na; fwrite(&k, 2, 1, fn); }
+        }
         for(int i = 0; i < na; i++) {
           s32 w = PwmCycle / 2 + (s32)a[i] * (s32)(PwmCycle / 2 - 2) / 32768;
           put(0x3f0000 + (samples & 0x7fff) * 2, (u16)w);
