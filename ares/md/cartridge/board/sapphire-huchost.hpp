@@ -17,6 +17,8 @@ struct SapphireHuc {
   u16 pad = 0, padLow = 0;
   int (*frameFn)(u16, const u32**) = nullptr;
   int (*audioFn)(const s16**) = nullptr;
+  void (*pokeFn)(u32, u8) = nullptr; u32 pokeAt = 0;   //(docs/58)
+  void (*warpFn)(int) = nullptr; u8 warpLives = 0;      //(docs/58: the stage select)
   int (*psgFn)(const u16**) = nullptr;   //(docs/54: the frame's PSG register writes)
   u32 psgCount = 0;
   u16 psgW[65536]; u16 psgN[1024]; u32 psgWw = 0, psgWr = 0, psgFw = 0, psgFr = 0;   //(docs/55: frames' PSG writes waiting for their vertical blank)
@@ -52,6 +54,8 @@ struct SapphireHuc {
     frameFn = (int (*)(u16, const u32**))dlsym(h, "huchost_frame");
     audioFn = (int (*)(const s16**))dlsym(h, "huchost_audio");
     psgFn = (int (*)(const u16**))dlsym(h, "huchost_psg"); psgCount = 0;
+    pokeFn = (void (*)(u32, u8))dlsym(h, "huchost_poke");
+    warpFn = (void (*)(int))dlsym(h, "huchost_warp");
     if(!getenv("ARES_HUC_PSGRING")) psgFn = nullptr;
     psgNow = getenv("ARES_HUC_PSGRING") && getenv("ARES_HUC_PSGRING")[0] == '2'; psgWw = psgWr = psgFw = psgFr = 0; psgVc = 0;
     vramFn = (const u16* (*)())dlsym(h, "huchost_vram");
@@ -103,6 +107,16 @@ struct SapphireHuc {
   }
   auto write(u32 r, u32 v) -> bool {
     if(!on) return false;
+    //(Sapphire docs/58: the options menu) the poke port into the cart CPU's RAM: 0xcf the address' low byte, 0xd0 its high
+    //byte, 0xd1 the value - written at once (below 0x2000 the base RAM, from 0x2000 the CD RAM, as the recordings' pokes)
+    if(r == 0xcf) { pokeAt = (pokeAt & 0xff00) | v; return true; }
+    if(r == 0xd0) { pokeAt = (pokeAt & 0x00ff) | v << 8; return true; }
+    if(r == 0xd1) { if(pokeFn) pokeFn(pokeAt, v); if(getenv("ARES_HUC_LOG")) fprintf(stderr, "huchost: poke %04x = %02x\n", pokeAt, v); return true; }
+    //0xd2: a new game held to stage 1-5 (the stand-in resets its machine, presses RUN to the game's start and serves the
+    //stage's own sectors - sapmhost.c huchost_warp; on the cart the engine's reset, feed and poke port)
+    //(0xd3 first: the new game's lives, 0 the game's own)
+    if(r == 0xd3) { warpLives = v; return true; }
+    if(r == 0xd2) { if(warpFn) warpFn(v | warpLives << 8); if(getenv("ARES_HUC_LOG")) fprintf(stderr, "huchost: warp to stage %d, lives %d\n", v, warpLives); return true; }
     if(r == 0xcd) { padLow = v; if(getenv("ARES_HUC_LOG2")) fprintf(stderr, "huchost: w cd %02x\n", v); return true; }
     if(r == 0xce) { u16 p = (u16)(v << 8 | padLow); if(p != pad && getenv("ARES_HUC_LOG")) fprintf(stderr, "huchost: pad %04x at picture %u\n", p, pictures); pad = p; return true; }
     return false;
