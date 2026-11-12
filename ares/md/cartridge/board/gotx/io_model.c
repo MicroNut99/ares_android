@@ -9,11 +9,9 @@
  *     not modelled yet (counted as unmodelled if used).
  * Times are master clocks (21.48 MHz). */
 #include <string.h>
-#include "io_model.h"
-#ifdef IO_TIMERLOG
 #include <stdio.h>
 #include <stdlib.h>
-#endif
+#include "io_model.h"
 
 static void note(Hw *io, const char *why) { if (!io->unmodelled++) io->why = why; }
 
@@ -392,8 +390,23 @@ int io_read(Hw *io, unsigned off, int in_block_move, uint8_t *v)
     return 0;
 }
 
+/* docs/54: RUN_SNDLOG=<file> - the sound's writes, as the cart core's log has them (got_cart.sv e_sndw): the PSG's
+   registers ($0800-$0809: code 0-9... its low 4 bits) and the CD unit's $1808-$180F but $180A (code 0x10 | low 4 bits) */
+void (*io_snd_hook)(unsigned code, uint8_t v);            /* (gotm.c: the cart's log, for the ares model) */
+static void snd_log(unsigned off, uint8_t v)
+{
+    static FILE *fp; static int tried;
+    unsigned code;
+    if ((off & 0x1C00) == 0x0800) code = off & 15;
+    else if ((off & 0x1C00) == 0x1800 && (off & 8) && (off & 7) != 2) code = 0x10 | (off & 15);
+    else return;
+    if (io_snd_hook) io_snd_hook(code, v);
+    if (!tried) { tried = 1; const char *n = getenv("RUN_SNDLOG"); if (n) fp = fopen(n, "w"); }
+    if (fp) fprintf(fp, "%02X %02X\n", code, v);
+}
 int io_write(Hw *io, unsigned off, uint8_t v)
 {
+    snd_log(off, v);
     switch (off & 0x1C00) {
     case 0x0800: io->io_bus = v; return 1;                                  /* the PSG (sound: M4) */
     case 0x0C00:

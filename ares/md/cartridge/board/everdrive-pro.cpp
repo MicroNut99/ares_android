@@ -392,6 +392,13 @@ struct EverDrivePro : Interface {
       else value = (n16)want;
       return true;
     }
+    if(off >= 0x4e000 && off < 0x4e800) {       //(GoT docs/54, step 18: the sound's write log, + 0x4e400 its write pointer)
+      if(!gx.on) { value = 0; return true; }
+      dxSync();
+      unsigned wp; auto* r = gotm_snd(&wp);
+      value = off & 0x400 ? wp : r[off >> 1 & 511];
+      return true;
+    }
     if(off >= 0x22000) return false;            //(map_got's vw_ce: + 0x00000-0x1ffff, + 0x20000-0x21fff)
     if(!gx.on) { value = 0; return true; }
     dxSync();

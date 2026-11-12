@@ -24,6 +24,9 @@ static GotmSector sector_fn; static void *sector_user;
 static uint16_t pad_next; static int pad_now;                  /* pad_now: the cart's pad (gotm_pad_now), not per frame */
 static void (*frame_fn)(void *, long); static void *frame_user;   /* the frame's end, at its point (a block move part-done) */
 static long frame, frames_to;                                 /* frames ended; the run stops after frames_to */
+static uint16_t snd_ring[512]; static unsigned snd_wp;      /* (docs/54: the cart's sound log, step 18) */
+static void snd_hook(unsigned code, uint8_t v) { snd_ring[snd_wp++ & 511] = (uint16_t)((frame & 7) << 13 | code << 8 | v); }
+
 static int64_t until = -1;                                    /* gotm_run_until's time */
 static int stop;
 static uint16_t stamp[1024], snap[5];                         /* docs/101: the video window's stamps and frame snapshot */
@@ -303,6 +306,7 @@ int gotm_power(const uint8_t *syscard, const uint8_t *bram_in, const int32_t *ta
     else { static const uint8_t init[8] = { 'H', 'U', 'B', 'M', 0x00, 0x88, 0x10, 0x80 };   /* docs/35: Mednafen's blank backup RAM */
            memset(bram, 0, sizeof bram); memcpy(bram, init, 8); }                            /* (huc.cpp BRAM_Init_String) */
     sector_fn = sector; sector_user = user;
+    io_snd_hook = snd_hook; snd_wp = 0;
     static uint32_t r[96], q[128], o[256 + 512], toc[204];
     memset(r, 0, sizeof r); memset(q, 0, sizeof q); memset(o, 0, sizeof o); memset(toc, 0, sizeof toc);
     for (unsigned k = 0; k < sizeof VDC_ON / sizeof *VDC_ON; k++) r[VDC_ON[k].i] = VDC_ON[k].v;
@@ -356,6 +360,7 @@ long gotm_run_frames(long n) { frames_to = frame + n; until = -1; run(); return 
 int64_t gotm_run_until(int64_t t) { frames_to = 0x7FFFFFFF; until = t; run(); until = -1; return t_ins; }
 int64_t gotm_now(void) { return t_ins; }
 const uint16_t *gotm_pcs(unsigned *next) { *next = pc_next & 511; return pc_ring; }
+const uint16_t *gotm_snd(unsigned *wp) { *wp = snd_wp & 511; return snd_ring; }
 long gotm_frame(void) { return frame; }
 
 static uint32_t fnv(uint32_t h, const uint8_t *p, long n) { while (n--) { h ^= *p++; h *= 16777619u; } return h; }
