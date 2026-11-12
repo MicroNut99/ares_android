@@ -18,12 +18,13 @@ struct ArcadeCardEngine {
   n16 unit[32];
   n24 pokeAddress;
   i32 poked = -1;                //the byte the last access wrote (the board invalidates it), or -1
+  bool armed = false; u8 armSt = 0;   //(Sapphire docs/52) off from its reset until $1AF0, $1AEF, $1AF7 are read with 0xA5
 
   auto reset() -> void {
     for(auto& p : port) p = {};
     latch = 0; shiftBits = 0; rotateBits = 0;
     for(auto& u : unit) u = 0xffff;
-    pokeAddress = 0; poked = -1;
+    pokeAddress = 0; poked = -1; armed = false; armSt = 0;
   }
 
   static auto index(const Port& p) -> u32 {
@@ -45,6 +46,14 @@ struct ArcadeCardEngine {
   template<typename Ram> auto access(u32 off, Ram& ram, u32 words) -> n16 {
     u32 r = off >> 1 & 0xff;
     poked = -1;
+    if(!armed) {  //(Sapphire docs/52) the 32X boot ROM's checksum reads the window in order: it must change nothing
+      static const u8 key[3] = {0xf0, 0xef, 0xf7};
+      if(!(off & 0x20000) && (off >> 9 & 0xff) == 0xa5) {
+        if(r == key[armSt]) { if(++armSt == 3) { armed = true; armSt = 0; } }
+        else armSt = r == key[0] ? 1 : 0;
+      } else armSt = 0;
+      return 0xffff;
+    }
     if(!(off & 0x20000)) {
       if(r < 0x80) {
         auto& p = port[r >> 4 & 3];
@@ -145,6 +154,6 @@ struct ArcadeCardEngine {
 
   auto serialize(serializer& s) -> void {
     for(auto& p : port) { s(p.base); s(p.offset); s(p.increment); s(p.control); }
-    s(latch); s(shiftBits); s(rotateBits); s(unit);
+    s(latch); s(shiftBits); s(rotateBits); s(unit); s(armed); s(armSt);
   }
 };

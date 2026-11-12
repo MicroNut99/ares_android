@@ -237,6 +237,8 @@ int main(int argc, char** argv) {
         printf("    68k pc=%06X  sub pc=%06X  mcd flags main=%02X sub=%02X\n", c[0] & 0xffffff, c[1] & 0xffffff, c[2], c[3]);
         uint32_t d[4]; session.cddState(d);
         printf("    cdd status=%X track=%u sector=%u cda-attenuator=%04X\n", d[0], d[1], d[2], d[3]);
+        uint32_t s2[4]; session.sh2State(s2);   //(Sapphire docs/52) the SH2s' program counters and PR
+        printf("    sh2 master pc=%08X pr=%08X  slave pc=%08X pr=%08X\n", s2[0], s2[1], s2[2], s2[3]);
       }
       if(stats) {
         uint64_t now[6];

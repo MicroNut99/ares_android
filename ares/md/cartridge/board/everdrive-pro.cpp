@@ -239,9 +239,12 @@ struct EverDrivePro : Interface {
     if(aceOn) {
       n22 local = address;
       if(local >= 0x1c0000) if(local < 0x200000) {
+        { static int nl; if(getenv("ARES_ACE_WHO") && nl++ < 8) fprintf(stderr, "ace who: %s (PC %08x) reads %06x (port %05x)\n", cpu.active() ? "68000" : (m32x.shm.active() ? "master" : "secondary"), cpu.active() ? 0u : (u32)(m32x.shm.active() ? m32x.shm.regs.PC : m32x.shs.regs.PC), (u32)address, (u32)(local - 0x1c0000)); }   //DIAG (Sapphire docs/52)
         n16 d = ace.access(local - 0x1c0000, ram, ram.size());
         if(ace.poked >= 0) {  //a poke: the windows that show it see the new byte (the SH2s' code included)
           u32 word = (u32)ace.poked >> 1;
+          { static s64 wa = -2; static int nlog; if(wa == -2) { wa = -1; if(auto e = getenv("ARES_CART_WATCH")) wa = strtoll(e, nullptr, 0); }   //DIAG (Sapphire docs/52)
+            if(wa >= 0 && (s64)(word >> 18) == (wa >> 19) && nlog++ < 20) fprintf(stderr, "cart watch: the card engine poked %06x (port %05x)\n", (u32)ace.poked, (u32)(local - 0x1c0000)); }
           for(u32 n : range(8)) if(bank[n] == word >> 18) invalidate(n << 19 | (word << 1 & 0x7ffff), 2);
         }
         return d;
@@ -263,6 +266,8 @@ struct EverDrivePro : Interface {
   auto write(n1 upper, n1 lower, n24 address, n16 data) -> void override {
     if(!writeEnable || writeProtect) return;
     u32 word = offset(address) >> 1;
+    { static s64 wa = -2; if(wa == -2) { wa = -1; if(auto e = getenv("ARES_CART_WATCH")) wa = strtoll(e, nullptr, 0); }   //DIAG (Sapphire docs/52)
+      if(wa >= 0 && (s64)word == (wa >> 1)) fprintf(stderr, "cart watch: %06x <- %04x (bus address %06x, upper %d lower %d)\n", (u32)wa, (u32)data, (u32)address, (int)upper, (int)lower); }
     if(upper) ram[word].byte(1) = data.byte(1);
     if(lower) ram[word].byte(0) = data.byte(0);
     u32 local = (n22)address;

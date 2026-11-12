@@ -528,6 +528,11 @@ void Session::cpuState(uint32_t out[4]) const {
   out[3] = ares::MegaDrive::mcd.communication.cfs;
 }
 
+void Session::sh2State(uint32_t out[4]) const {
+  out[0] = ares::MegaDrive::m32x.shm.regs.PC; out[1] = ares::MegaDrive::m32x.shm.regs.PR;
+  out[2] = ares::MegaDrive::m32x.shs.regs.PC; out[3] = ares::MegaDrive::m32x.shs.regs.PR;
+}
+
 void Session::cddState(uint32_t out[4]) const {
   out[0] = (uint32_t)ares::MegaDrive::mcd.cdd.io.status;
   out[1] = (uint32_t)ares::MegaDrive::mcd.cdd.io.track;
