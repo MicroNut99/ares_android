@@ -174,6 +174,7 @@ struct EverDrivePro : Interface {
     u32 tab[3 + 6 * 101] = {};
     std::vector<u8> rom;                    //the System Card, from bank 27 at the start
     bool autorun = false, asked = false, live = false, fell = false; s32 want0 = 0;   //(GoT docs/41, 45: the key 'GTAR', the traps)
+    bool again = false; u16 pkHi = 0, pkA = 0;   //(GoT docs/58, step 20: the key 'GTRS' taken - the next start is a restart; the poke port's address)
   } gx;
   //GoT docs/45: error traps - what the console's cart does differently from a plain emulation, modelled as the core does it
   //and printed once each ("[gotx TRAP] ..."), so an ares run shows the console's failure modes: the console reading or
@@ -373,7 +374,15 @@ struct EverDrivePro : Interface {
   }
   //bank 26 (docs/36 §2, docs/38): a read; false = map_ssf answers (the bank's memory) - before the key everything is his
   //the core's step modelled (GOTX_STEP, default 19: SELECT given, the step readable; 18 and before: SELECT masked)
-  static auto gxStep() -> int { static int st = -1; if(st < 0) { auto p = getenv("GOTX_STEP"); st = p ? atoi(p) : 19; } return st; }
+  static auto gxStep() -> int { static int st = -1; if(st < 0) { auto p = getenv("GOTX_STEP"); st = p ? atoi(p) : 20; } return st; }
+  //GoT docs/58, step 20: the engine started again after 'GTRS' - its reset alone; the memories, the stamps, the frame count go on
+  auto gxRestart() -> void {
+    if(!gotm_restart()) return;
+    gx.want0 = gotm_drive_next(); gx.asked = false; gx.live = false; gx.fell = false;
+    if(gxMasks.empty()) gotm_pad_now(gx.pad);
+    gx.on = true; gx.again = false;
+    print("[EverDrive PRO] gotx: the engine started again (GTRS) at machine frame ", gotm_frame(), "\n");
+  }
   auto gxRead(u32 off, n16& value) -> bool {
     if(off >= 0x48000 && off < 0x49000) {   //(map_got: 0 until the start)
       gxPadReads++;
@@ -383,14 +392,21 @@ struct EverDrivePro : Interface {
         gx.pad = p; if(gxMasks.empty()) gotm_pad_now(gx.pad); }
       return false;
     }
+    if(gxStep() >= 20 && off >= 0x4d000 && off < 0x4e000) { gx.pkHi = off >> 1 & 0x7ff; return false; }   //(docs/58: the poke port, by reads)
+    if(gxStep() >= 20 && off >= 0x4f000 && off < 0x50000) {
+      gx.pkA = gx.pkHi << 2 | (off >> 9 & 3);
+      if(off & 0x800 && gx.on) { dxSync(); gotm_base_ram()[gx.pkA & 0x1fff] = off >> 1;
+        if(getenv("GOTX_TRACE")) print("[gotx] poke ", hex(gx.pkA, 4L), " <- ", hex(off >> 1 & 0xff, 2L), " at machine frame ", gotm_frame(), "\n"); }
+      return false;
+    }
     if(!gx.armed) return false;
     if(off >= 0x40000 && off < 0x40100) {
       dxSync();
-      if(off >> 1 == 0x40080 >> 1 && !gx.on) gxStart();
+      if(off >> 1 == 0x40080 >> 1 && !gx.on) { if(gx.again) gxRestart(); else gxStart(); }
       u32 want = gx.on ? (u32)gotm_drive_next() : 0, a = gx.on ? gotm_audio() : 0;
       if(off & 8) value = (n16)a;
       else if(off & 4) value = off & 2 ? (a >> 31 ? 0x8000 : 0) | (a >> 24 & 3) << 13 | (a >> 16 & 0x1f) : (gxStep() >= 19 ? gxStep() / 10 << 12 | gxStep() % 10 << 8 : 0);   //(word 2: the load port's busy bit, never; from step 19 the core's step in its high byte, BCD)
-      else if(off & 2) value = want >> 16 & 0x1f;
+      else if(off & 2) value = (want >> 16 & 0x1f) | (gxStep() >= 20 && gx.on ? gotm_base_ram()[gx.pkA & 0x1fff] << 8 : 0);   //(docs/58: the byte at the poke port's address)
       else value = (n16)want;
       return true;
     }
@@ -418,6 +434,10 @@ struct EverDrivePro : Interface {
     if(off < 0x41000 || off >= 0x41400) return;   //the load port (the bank's memory written too, as on the cart)
     if(!(off & 2)) gx.cfgHi = data;
     else if((off >> 2 & 0xff) == 0xff) {   //'GTON', or 'GTAR' (GoT docs/41: the core presses RUN itself)
+      if((gx.cfgHi << 16 | data) == 0x47545253) {   //'GTRS' (GoT docs/58, step 20): the engine back into its reset; the key stays
+        if(gxStep() >= 20 && gx.armed && gx.on) { dxSync(); gx.on = false; gx.again = true; gx.pad = 0; }
+        return;
+      }
       gx.armed = (gx.cfgHi << 16 | data) == 0x47544f4e || (gx.cfgHi << 16 | data) == 0x47544152;
       gx.autorun = (gx.cfgHi << 16 | data) == 0x47544152;
     }

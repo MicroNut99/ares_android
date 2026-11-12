@@ -19,6 +19,8 @@ typedef int (*GotmSector)(void *user, int32_t lba, uint8_t *out);
 
 /* power-on: the System Card (256 KB), the backup RAM (2 KB; NULL: Mednafen's blank one, its HUBM header), the disc's table, its sectors */
 int gotm_power(const uint8_t *syscard, const uint8_t *bram, const int32_t *tab, GotmSector sector, void *user);
+/* docs/58: the engine's reset alone (the cart's key 'GTRS'): the memories, the stamps, the frame count go on */
+int gotm_restart(void);
 /* called at each frame's end (Mednafen's: after the instruction or block-move byte in which the VCE reaches it - so a
    move can be part-done), with the frame's number from 0; the next frame's pad is taken right after it returns */
 void gotm_on_frame(void (*fn)(void *user, long frame), void *user);
