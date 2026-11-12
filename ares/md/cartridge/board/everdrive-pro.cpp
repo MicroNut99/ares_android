@@ -372,11 +372,13 @@ struct EverDrivePro : Interface {
     print("[EverDrive PRO] gotx: the engine started (tracks ", gx.tab[0], "-", gx.tab[1], ", lead-out ", (s32)gx.tab[2], ")\n");
   }
   //bank 26 (docs/36 §2, docs/38): a read; false = map_ssf answers (the bank's memory) - before the key everything is his
+  //the core's step modelled (GOTX_STEP, default 19: SELECT given, the step readable; 18 and before: SELECT masked)
+  static auto gxStep() -> int { static int st = -1; if(st < 0) { auto p = getenv("GOTX_STEP"); st = p ? atoi(p) : 19; } return st; }
   auto gxRead(u32 off, n16& value) -> bool {
     if(off >= 0x48000 && off < 0x49000) {   //(map_got: 0 until the start)
       gxPadReads++;
       if(gx.on) { u8 p = off >> 4;
-        if(p & 0x04) { gxTrap(3, "SELECT asked by the SH2: the cart never gives it (RUN + SELECT is the PC Engine's reset; step 16+)"); p &= 0xfb; }
+        if(p & 0x04 && gxStep() < 19) { gxTrap(3, "SELECT asked by the SH2: the cart never gives it (RUN + SELECT is the PC Engine's reset; steps 16-18)"); p &= 0xfb; }   //(GoT docs/56, step 19: given - the game's speed change, its CONFIGURATION, its stage select)
         if(p != gx.pad && getenv("GOTX_TRACE")) print("[gotx] pad ", hex(p, 2L), " at machine frame ", gotm_frame(), "\n");
         gx.pad = p; if(gxMasks.empty()) gotm_pad_now(gx.pad); }
       return false;
@@ -387,7 +389,7 @@ struct EverDrivePro : Interface {
       if(off >> 1 == 0x40080 >> 1 && !gx.on) gxStart();
       u32 want = gx.on ? (u32)gotm_drive_next() : 0, a = gx.on ? gotm_audio() : 0;
       if(off & 8) value = (n16)a;
-      else if(off & 4) value = off & 2 ? (a >> 31 ? 0x8000 : 0) | (a >> 24 & 3) << 13 | (a >> 16 & 0x1f) : 0;   //(word 2: the load port's busy bit: never)
+      else if(off & 4) value = off & 2 ? (a >> 31 ? 0x8000 : 0) | (a >> 24 & 3) << 13 | (a >> 16 & 0x1f) : (gxStep() >= 19 ? gxStep() / 10 << 12 | gxStep() % 10 << 8 : 0);   //(word 2: the load port's busy bit, never; from step 19 the core's step in its high byte, BCD)
       else if(off & 2) value = want >> 16 & 0x1f;
       else value = (n16)want;
       return true;
