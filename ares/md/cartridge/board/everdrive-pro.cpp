@@ -223,12 +223,20 @@ struct EverDrivePro : Interface {
         if(off & 0x20000) {
           u32 v = off >> 9 & 0xff;
           if(cells.live_ && huc.write(r, v)) return data;   //(the pad only after the unlock: a start-up scan of the window wrote it 0-255)
-          if(huc.on && cells.live_ && (r == 0xca || r == 0xcb)) {   //(docs/46: only after the unlock - the start-up scan wrote 0xca 0-255, and the pictures it made went into the ring before the disc's loads; the pictures the SH2 will want: written before the store reads them)
-            u32 at = r == 0xca ? cells.sh2At + (u8)(v - cells.sh2At) : 0;
+          if(huc.on && cells.live_ && r == 0xca) {   //(docs/46: only after the unlock - the start-up scan wrote 0xca 0-255, and the pictures it made went into the ring before the disc's loads; the pictures the SH2 will want: written before the store reads them)
+            u32 at = cells.sh2At + (u8)(v - cells.sh2At);
             huc.produce(at + huc.lead, [&](u32 l, u16 w) { ram.write(offset(l) >> 1, w); invalidate(offset(l), 2); });
             cells.liveTotal = huc.produced;
           }
+          const bool wasLive = cells.live_;
           cells.write(r, v, [&](u32 l) -> u16 { return ram[offset(l) >> 1]; });
+          //(Sapphire docs/53: the unlock itself starts the CPU - its first pictures are in the ring before the SH2 reads it.
+          //Until now they came only with the first 0xca, which the SH2 sent after a picture's end found in the ring's old
+          //contents - the EverDrive menu's wipe pattern has some; a packed launcher's 0xFF fill has none: a black screen)
+          if(huc.on && cells.live_ && !wasLive) {
+            huc.produce(huc.lead, [&](u32 l, u16 w) { ram.write(offset(l) >> 1, w); invalidate(offset(l), 2); });
+            cells.liveTotal = huc.produced;
+          }
         }
         else if(huc.on && r == 0xcc) return (n16)huc.samples;   //(docs/44: the PWM samples written so far)
         else if(!cells.live_) {}

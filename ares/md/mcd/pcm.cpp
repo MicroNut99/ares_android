@@ -15,6 +15,8 @@ auto MCD::PCM::unload(Node::Object parent) -> void {
   ram.reset();
 }
 
+extern "C" { u64 aresPcmRawSamples = 0; }   //DIAG (Sapphire docs/54): samples written to ARES_PCM_RAW so far
+
 auto MCD::PCM::clock() -> void {
   s32 left  = 0;
   s32 right = 0;
@@ -42,6 +44,8 @@ auto MCD::PCM::clock() -> void {
   //clamp to 10-bit DAC output rate
   left  = sclamp<16>(left ) >> 2 & ~15;
   right = sclamp<16>(right) >> 2 & ~15;
+  { static int on = -1; static FILE* f; if(on < 0) { auto e = getenv("ARES_PCM_RAW"); on = e != nullptr; if(on) f = fopen(e, "wb"); }   //DIAG (Sapphire docs/54): the PCM chip alone, raw s16 mono, 32,552 Hz
+    if(on && f) { s16 v = (left + right) / 2; fwrite(&v, 2, 1, f); aresPcmRawSamples++; } }
   stream->frame(left / 32768.0, right / 32768.0);
 }
 

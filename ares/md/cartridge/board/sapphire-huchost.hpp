@@ -7,6 +7,7 @@
 //ring. The pad: the SH2 writes registers 0xcd (low byte) and 0xce (high byte) of the libretro mask, as it would the
 //FPGA's pad register. Not the hardware: the FPGA is checked in its own simulations (fpga/huc).
 #include <dlfcn.h>
+extern "C" { extern u64 aresPcmRawSamples; }   //DIAG (docs/54: mcd/pcm.cpp)
 struct SapphireHuc {
   static constexpr u32 Ring = 0x1f0000 / 4;   //(entries)
   bool on = false;
@@ -16,6 +17,8 @@ struct SapphireHuc {
   u16 pad = 0, padLow = 0;
   int (*frameFn)(u16, const u32**) = nullptr;
   int (*audioFn)(const s16**) = nullptr;
+  int (*psgFn)(const u16**) = nullptr;   //(docs/54: the frame's PSG register writes)
+  u32 psgCount = 0;
   const u16* (*vramFn)() = nullptr;   //(DIAG: ARES_HUC_VCHECK)
   u16 vramAt[64][0x8000]; u32 vramPic[64];   //(the game's VRAM at the last 64 pictures, by picture)
   u32 samples = 0;            //(docs/44: PWM samples written to the ring at cart 0x3F0000, 32,768 of them; register 0xcc)
@@ -30,6 +33,8 @@ struct SapphireHuc {
     auto init = (int (*)(const char*, const char*))dlsym(h, "huchost_init");
     frameFn = (int (*)(u16, const u32**))dlsym(h, "huchost_frame");
     audioFn = (int (*)(const s16**))dlsym(h, "huchost_audio");
+    psgFn = (int (*)(const u16**))dlsym(h, "huchost_psg"); psgCount = 0;
+    if(!getenv("ARES_HUC_PSGRING")) psgFn = nullptr;
     vramFn = (const u16* (*)())dlsym(h, "huchost_vram");
     if(!init || !frameFn || !init(getenv("ARES_HUC_STATE"), getenv("ARES_HUC_TRACK"))) { fprintf(stderr, "huchost: not started\n"); return; }
     if(auto e = getenv("ARES_HUC_LEAD")) lead = atoi(e);
@@ -40,6 +45,16 @@ struct SapphireHuc {
   template<typename Put> auto produce(u32 want, Put put) -> void {
     while(on && pictures < want) {
       const u32* e = nullptr; int n = frameFn(pad, &e);
+      if(auto w = getenv("ARES_PCM_RAW")) {   //DIAG (docs/54): the PCM capture's sample count at each game frame made (<file>.at, u32)
+        static FILE* f; if(!f) { string nn = {w, ".at"}; f = fopen(nn, "wb"); }
+        if(f) { u32 k = (u32)aresPcmRawSamples; fwrite(&k, 4, 1, f); }
+      }
+      if(psgFn) {   //(Sapphire docs/54, the BootCamp's TPSG) the PSG's register writes into the ring the 68000 reads for the Sub-CPU:
+        //cart 0x07F000 (window 0) = 0x5450, + 2 the count of writes so far, from + 0x100 1,024 words (register << 8 | value)
+        const u16* w = nullptr; int nw = psgFn(&w);
+        for(int i = 0; i < nw; i++) { put(0x07f100 + (psgCount & 1023) * 2, w[i]); psgCount++; }
+        put(0x07f000, 0x5450); put(0x07f002, (u16)psgCount);
+      }
       if(audioFn) {   //(docs/44) the frame's sound as the PWM's pulse widths, 1..cycle-1 about the middle
         const s16* a = nullptr; int na = audioFn(&a);
         if(auto w = getenv("ARES_HUC_WAV")) {   //DIAG (docs/48): the stand-in's sound in the game's time - raw s16, 22,044 Hz, and its count a frame (<w>.n, u16)
