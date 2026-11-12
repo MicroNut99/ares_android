@@ -233,6 +233,7 @@ struct EverDrivePro : Interface {
         if(on) { static u32 reads, counts, worst, over, readerAbs; reads++;
           if(local >= 0x07f100) { u32 idx = (local - 0x07f100) >> 1, abs = huc.psgCount - ((huc.psgCount - idx) & 1023); if(abs < huc.psgCount && abs + 1 > readerAbs) readerAbs = abs + 1; }
           else if(local == 0x07f002) { counts++; u32 back = huc.psgCount - readerAbs; if(back > worst) worst = back;
+            { static u64 last; const u64 nowS = aresPcmRawSamples; if(last && nowS - last > 8138) fprintf(stderr, "psg ring: no read of the count for %.2f s (to capture time %.2f s; %u writes waiting)\n", (nowS - last) / 32552.0, nowS / 32552.0, back); last = nowS; }
             if(back > 1024) { over++; fprintf(stderr, "psg ring: the reader %u writes behind at write %u (more than the ring holds)\n", back, huc.psgCount); readerAbs = huc.psgCount - 1024; } }
           if(reads % 40000 == 0) fprintf(stderr, "psg ring: %u reads of the count, %u writes so far; the reader's most behind %u; over the ring %u times\n", counts, huc.psgCount, worst, over);
         }
