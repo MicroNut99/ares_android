@@ -19,6 +19,24 @@ struct SapphireHuc {
   int (*audioFn)(const s16**) = nullptr;
   int (*psgFn)(const u16**) = nullptr;   //(docs/54: the frame's PSG register writes)
   u32 psgCount = 0;
+  u16 psgW[65536]; u16 psgN[1024]; u32 psgWw = 0, psgWr = 0, psgFw = 0, psgFr = 0;   //(docs/55: frames' PSG writes waiting for their vertical blank)
+  bool psgNow = false; u32 psgVc = 0, psgHeld = 0;
+  template<typename Put> auto psgRelease(u32 vcounter, Put put) -> void {
+    if(vcounter >= psgVc) { psgVc = vcounter; return; }   //(not a new frame of the console's)
+    psgVc = vcounter;
+    u32 waiting = psgFw - psgFr;
+    int n = waiting > 24 ? 2 : 1;                           //(far behind: two a blank, to come back)
+    if(waiting > psgHeld) psgHeld = waiting;
+    while(n-- && psgFr != psgFw) {
+      for(u32 k = psgN[psgFr & 1023]; k; k--) { put(0x07f100 + (psgCount & 1023) * 2, psgW[psgWr++ & 65535]); psgCount++; }
+      psgFr++;
+      if(auto w = getenv("ARES_PCM_RAW")) { static FILE* f; if(!f) { string nn = {w, ".at"}; f = fopen(nn, "wb"); } if(f) { u32 k = (u32)aresPcmRawSamples; fwrite(&k, 4, 1, f); } }   //DIAG
+      put(0x07f000, 0x5450); put(0x07f002, (u16)psgCount);
+    }
+  }
+  //(Sapphire docs/55, ARES_HUC_PACE=1) the game at its own rate: a frame made a vertical blank at most, up to what the SH2 allows
+  //(want) - not all of them at once when the SH2 asks, which no cart would do and which chops the sound
+  bool pace = false; u32 want = 0, credit = 0, lastVc = 0, burst = 0;   //(burst: frames that had to be made at once for the SH2)
   const u16* (*vramFn)() = nullptr;   //(DIAG: ARES_HUC_VCHECK)
   u16 vramAt[64][0x8000]; u32 vramPic[64];   //(the game's VRAM at the last 64 pictures, by picture)
   u32 samples = 0;            //(docs/44: PWM samples written to the ring at cart 0x3F0000, 32,768 of them; register 0xcc)
@@ -35,9 +53,11 @@ struct SapphireHuc {
     audioFn = (int (*)(const s16**))dlsym(h, "huchost_audio");
     psgFn = (int (*)(const u16**))dlsym(h, "huchost_psg"); psgCount = 0;
     if(!getenv("ARES_HUC_PSGRING")) psgFn = nullptr;
+    psgNow = getenv("ARES_HUC_PSGRING") && getenv("ARES_HUC_PSGRING")[0] == '2'; psgWw = psgWr = psgFw = psgFr = 0; psgVc = 0;
     vramFn = (const u16* (*)())dlsym(h, "huchost_vram");
     if(!init || !frameFn || !init(getenv("ARES_HUC_STATE"), getenv("ARES_HUC_TRACK"))) { fprintf(stderr, "huchost: not started\n"); return; }
     if(auto e = getenv("ARES_HUC_LEAD")) lead = atoi(e);
+    pace = getenv("ARES_HUC_PACE") != nullptr; want = 0; credit = 0;
     on = true;
     fprintf(stderr, "huchost: on\n");
   }
@@ -45,15 +65,18 @@ struct SapphireHuc {
   template<typename Put> auto produce(u32 want, Put put) -> void {
     while(on && pictures < want) {
       const u32* e = nullptr; int n = frameFn(pad, &e);
-      if(auto w = getenv("ARES_PCM_RAW")) {   //DIAG (docs/54): the PCM capture's sample count at each game frame made (<file>.at, u32)
+      if(auto w = getenv("ARES_PCM_RAW"); w && (!psgFn || psgNow)) {   //DIAG (docs/54): the PCM capture's sample count at each game frame made (<file>.at, u32) - or, with the writes let in a frame a blank, at each frame let in (psgRelease)
         static FILE* f; if(!f) { string nn = {w, ".at"}; f = fopen(nn, "wb"); }
         if(f) { u32 k = (u32)aresPcmRawSamples; fwrite(&k, 4, 1, f); }
       }
-      if(psgFn) {   //(Sapphire docs/54, the BootCamp's TPSG) the PSG's register writes into the ring the 68000 reads for the Sub-CPU:
-        //cart 0x07F000 (window 0) = 0x5450, + 2 the count of writes so far, from + 0x100 1,024 words (register << 8 | value)
+      if(psgFn) {   //(Sapphire docs/54, the BootCamp's TPSG) the PSG's register writes for the ring the 68000 reads for the Sub-CPU:
+        //cart 0x07F000 (window 0) = 0x5450, + 2 the count of writes so far, from + 0x100 1,024 words (register << 8 | value).
+        //(docs/55) The cart's game runs at its own rate, so its writes reach the ring a frame's at a time, a frame apart. This
+        //stand-in makes frames when the SH2 asks, several at once: each frame's writes are kept here and let into the ring one
+        //frame a vertical blank (psgRelease, from the board's reads) - ARES_HUC_PSGRING=2: at once, as made
         const u16* w = nullptr; int nw = psgFn(&w);
-        for(int i = 0; i < nw; i++) { put(0x07f100 + (psgCount & 1023) * 2, w[i]); psgCount++; }
-        put(0x07f000, 0x5450); put(0x07f002, (u16)psgCount);
+        if(psgNow) { for(int i = 0; i < nw; i++) { put(0x07f100 + (psgCount & 1023) * 2, w[i]); psgCount++; } put(0x07f000, 0x5450); put(0x07f002, (u16)psgCount); }
+        else if(psgFw - psgFr < 1000) { for(int i = 0; i < nw; i++) psgW[psgWw++ & 65535] = w[i]; psgN[psgFw++ & 1023] = (u16)nw; }
       }
       if(audioFn) {   //(docs/44) the frame's sound as the PWM's pulse widths, 1..cycle-1 about the middle
         const s16* a = nullptr; int na = audioFn(&a);
@@ -72,6 +95,7 @@ struct SapphireHuc {
         put(l, (u16)((x & 0xff) << 8 | (x >> 8 & 0xff)));          //(little-endian, as the files the PC wrote)
         put(l + 2, (u16)((x >> 16 & 0xff) << 8 | (x >> 24 & 0xff)));
         produced++;
+        if(pace && (x >> 28) == 5 && (pictures + 1) % 3000 == 0) fprintf(stderr, "huchost: %u game frames made, %u of them at once for the SH2\n", pictures + 1, burst);
         if(produced % Ring == 0 && getenv("ARES_HUC_LOG")) fprintf(stderr, "huchost: ring wrapped at picture %u\n", pictures);
         if((x >> 28) == 5) { if(vramFn && getenv("ARES_HUC_VCHECK")) { memory::copy(vramAt[pictures & 63], vramFn(), 0x10000); vramPic[pictures & 63] = pictures; } pictures++; if(getenv("ARES_HUC_LOG") && pictures % 300 == 0) fprintf(stderr, "huchost: %u pictures, %llu entries, pad %04x\n", pictures, (unsigned long long)produced, (unsigned)pad); }
       }

@@ -217,6 +217,26 @@ struct EverDrivePro : Interface {
   auto read(n1 upper, n1 lower, n24 address, n16 data) -> n16 override {
     if(cells.on) {
       n22 local = address;
+      if(huc.on && huc.psgFn && !huc.psgNow) huc.psgRelease(vdp.vcounter(), [&](u32 l, u16 w) { ram.write(offset(l) >> 1, w); invalidate(offset(l), 2); });   //(docs/55: a frame's PSG writes a vertical blank)
+      if(huc.on && huc.pace) {   //(Sapphire docs/55) the stand-in's game at its own rate: one frame for each vertical blank passed, while the SH2 allows
+        const u32 vc = vdp.vcounter();
+        if(vc < huc.lastVc && huc.credit < 2) huc.credit++;
+        huc.lastVc = vc;
+        if(huc.credit && cells.live_ && huc.pictures < huc.want) {
+          huc.credit--;
+          huc.produce(huc.pictures + 1, [&](u32 l, u16 w) { ram.write(offset(l) >> 1, w); invalidate(offset(l), 2); });
+          cells.liveTotal = huc.produced;
+        }
+      }
+      if(huc.psgFn && local >= 0x07f000 && local < 0x07f900) {   //DIAG (Sapphire docs/55, ARES_PSGRING_LOG): how far behind the ring's reader is
+        static int on = -1; if(on < 0) on = getenv("ARES_PSGRING_LOG") != nullptr;
+        if(on) { static u32 reads, counts, worst, over, readerAbs; reads++;
+          if(local >= 0x07f100) { u32 idx = (local - 0x07f100) >> 1, abs = huc.psgCount - ((huc.psgCount - idx) & 1023); if(abs < huc.psgCount && abs + 1 > readerAbs) readerAbs = abs + 1; }
+          else if(local == 0x07f002) { counts++; u32 back = huc.psgCount - readerAbs; if(back > worst) worst = back;
+            if(back > 1024) { over++; fprintf(stderr, "psg ring: the reader %u writes behind at write %u (more than the ring holds)\n", back, huc.psgCount); readerAbs = huc.psgCount - 1024; } }
+          if(reads % 40000 == 0) fprintf(stderr, "psg ring: %u reads of the count, %u writes so far; the reader's most behind %u; over the ring %u times\n", counts, huc.psgCount, worst, over);
+        }
+      }
       if(local >= SapphireCells::LiveAt && local < SapphireCells::End) return cells.readStore(local);
       if(local >= 0x1c0000 && local < 0x200000) {
         u32 off = local - 0x1c0000, r = off >> 1 & 0xff;
@@ -225,8 +245,13 @@ struct EverDrivePro : Interface {
           if(cells.live_ && huc.write(r, v)) return data;   //(the pad only after the unlock: a start-up scan of the window wrote it 0-255)
           if(huc.on && cells.live_ && r == 0xca) {   //(docs/46: only after the unlock - the start-up scan wrote 0xca 0-255, and the pictures it made went into the ring before the disc's loads; the pictures the SH2 will want: written before the store reads them)
             u32 at = cells.sh2At + (u8)(v - cells.sh2At);
+            if(huc.pace) {   //(docs/55: the frames ahead are made one a vertical blank, below; what the SH2 reads now must be there)
+              huc.want = at + huc.lead;
+              if(huc.pictures < at) { huc.burst += at - huc.pictures; huc.produce(at, [&](u32 l, u16 w) { ram.write(offset(l) >> 1, w); invalidate(offset(l), 2); }); cells.liveTotal = huc.produced; }
+            } else {
             huc.produce(at + huc.lead, [&](u32 l, u16 w) { ram.write(offset(l) >> 1, w); invalidate(offset(l), 2); });
             cells.liveTotal = huc.produced;
+            }
           }
           const bool wasLive = cells.live_;
           cells.write(r, v, [&](u32 l) -> u16 { return ram[offset(l) >> 1]; });
