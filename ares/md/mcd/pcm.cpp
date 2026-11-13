@@ -15,6 +15,8 @@ auto MCD::PCM::unload(Node::Object parent) -> void {
   ram.reset();
 }
 
+extern "C" { u64 aresPcmRawSamples = 0; }   //DIAG (Sapphire docs/54): samples written to ARES_PCM_RAW so far
+
 auto MCD::PCM::clock() -> void {
   s32 left  = 0;
   s32 right = 0;
@@ -42,6 +44,8 @@ auto MCD::PCM::clock() -> void {
   //clamp to 10-bit DAC output rate
   left  = sclamp<16>(left ) >> 2 & ~15;
   right = sclamp<16>(right) >> 2 & ~15;
+  { static int on = -1; static FILE* f; if(on < 0) { auto e = getenv("ARES_PCM_RAW"); on = e != nullptr; if(on) f = fopen(e, "wb"); }   //DIAG (Sapphire docs/54): the PCM chip alone, raw s16 mono, 32,552 Hz
+    if(on && f) { s16 v = (left + right) / 2; fwrite(&v, 2, 1, f); aresPcmRawSamples++; } }
   stream->frame(left / 32768.0, right / 32768.0);
 }
 
@@ -62,6 +66,8 @@ auto MCD::PCM::read(n13 address, n8 data) -> n8 {
 }
 
 auto MCD::PCM::write(n13 address, n8 data) -> void {
+  { static int on = -1; static FILE* f; if(on < 0) { auto e = getenv("ARES_PCM_REGLOG"); on = e != nullptr; if(on) f = fopen(e, "wb"); }   //DIAG (Sapphire docs/55): every write to the chip - u32 the capture's sample count, u16 address, u8 data, u8 the channel selected
+    if(on && f && address < 0x1000) { u32 t = (u32)aresPcmRawSamples; u16 a = address; u8 d = data, c = io.channel; fwrite(&t, 4, 1, f); fwrite(&a, 2, 1, f); fwrite(&d, 1, 1, f); fwrite(&c, 1, 1, f); } }
   if(address >= 0x1000 && address <= 0x1fff) {
     ram[io.bank << 12 | (n12)address] = data;
     return;

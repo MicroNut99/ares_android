@@ -86,6 +86,13 @@ struct EverDrivePro : Interface {
   static constexpr u64 Window = Thread::Second / 1'000'000;  //1 us: a 68000 bus cycle is 0.5 us
   static auto near(u64 a, u64 b) -> bool { return (a > b ? a - b : b - a) <= Window; }
 
+  //Sapphire CD32X's Arcade Card engine (arcade-card-engine.hpp): on with ARES_ACE=1, as a cart whose
+  //mega-pro.rbf is Sapphire's (krikzz's SSF mapper + the engine in cart 0x1C0000-0x1FFFFF)
+  ArcadeCardEngine ace;
+  boolean aceOn;
+  SapphireCells cells;   //(Sapphire docs/29: ARES_CELLS, a test model of the FPGA's cell store)
+  SapphireHuc huc;       //(Sapphire docs/40: ARES_HUCHOST, the cart CPU's stand-in writing the FIFO live)
+
   static constexpr u32 SaveBank = 31;
 
   //The cart's FPGA configuration, mega-pro.rbf (7 Nov 2026, Metal Slug CD32X docs/14 and fpga/README_FOR_AI.md):
@@ -515,6 +522,75 @@ struct EverDrivePro : Interface {
   }
 
   auto read(n1 upper, n1 lower, n24 address, n16 data) -> n16 override {
+    if(cells.on) {
+      n22 local = address;
+      if(huc.on && huc.psgFn && !huc.psgNow) huc.psgRelease(vdp.vcounter(), [&](u32 l, u16 w) { ram.write(offset(l) >> 1, w); invalidate(offset(l), 2); });   //(docs/55: a frame's PSG writes a vertical blank)
+      if(huc.on && huc.pace) {   //(Sapphire docs/55) the stand-in's game at its own rate: one frame for each vertical blank passed, while the SH2 allows
+        const u32 vc = vdp.vcounter();
+        if(vc < huc.lastVc && huc.credit < 2) huc.credit++;
+        huc.lastVc = vc;
+        if(huc.credit && cells.live_ && huc.pictures < huc.want) {
+          huc.credit--;
+          huc.produce(huc.pictures + 1, [&](u32 l, u16 w) { ram.write(offset(l) >> 1, w); invalidate(offset(l), 2); });
+          cells.liveTotal = huc.produced;
+        }
+      }
+      if(huc.psgFn && local >= 0x07f000 && local < 0x07f900) {   //DIAG (Sapphire docs/55, ARES_PSGRING_LOG): how far behind the ring's reader is
+        static int on = -1; if(on < 0) on = getenv("ARES_PSGRING_LOG") != nullptr;
+        if(on) { static u32 reads, counts, worst, over, readerAbs; reads++;
+          if(local >= 0x07f100) { u32 idx = (local - 0x07f100) >> 1, abs = huc.psgCount - ((huc.psgCount - idx) & 1023); if(abs < huc.psgCount && abs + 1 > readerAbs) readerAbs = abs + 1; }
+          else if(local == 0x07f002) { counts++; u32 back = huc.psgCount - readerAbs; if(back > worst) worst = back;
+            { static u64 last; const u64 nowS = aresPcmRawSamples; if(last && nowS - last > 8138) fprintf(stderr, "psg ring: no read of the count for %.2f s (to capture time %.2f s; %u writes waiting)\n", (nowS - last) / 32552.0, nowS / 32552.0, back); last = nowS; }
+            if(back > 1024) { over++; fprintf(stderr, "psg ring: the reader %u writes behind at write %u (more than the ring holds)\n", back, huc.psgCount); readerAbs = huc.psgCount - 1024; } }
+          if(reads % 40000 == 0) fprintf(stderr, "psg ring: %u reads of the count, %u writes so far; the reader's most behind %u; over the ring %u times\n", counts, huc.psgCount, worst, over);
+        }
+      }
+      if(local >= SapphireCells::LiveAt && local < SapphireCells::End) return cells.readStore(local);
+      if(local >= 0x1c0000 && local < 0x200000) {
+        u32 off = local - 0x1c0000, r = off >> 1 & 0xff;
+        if(off & 0x20000) {
+          u32 v = off >> 9 & 0xff;
+          if(cells.live_ && huc.write(r, v)) return data;   //(the pad only after the unlock: a start-up scan of the window wrote it 0-255)
+          if(huc.on && cells.live_ && r == 0xca) {   //(docs/46: only after the unlock - the start-up scan wrote 0xca 0-255, and the pictures it made went into the ring before the disc's loads; the pictures the SH2 will want: written before the store reads them)
+            u32 at = cells.sh2At + (u8)(v - cells.sh2At);
+            if(huc.pace) {   //(docs/55: the frames ahead are made one a vertical blank, below; what the SH2 reads now must be there)
+              huc.want = at + huc.lead;
+              if(huc.pictures < at) { huc.burst += at - huc.pictures; huc.produce(at, [&](u32 l, u16 w) { ram.write(offset(l) >> 1, w); invalidate(offset(l), 2); }); cells.liveTotal = huc.produced; }
+            } else {
+            huc.produce(at + huc.lead, [&](u32 l, u16 w) { ram.write(offset(l) >> 1, w); invalidate(offset(l), 2); });
+            cells.liveTotal = huc.produced;
+            }
+          }
+          const bool wasLive = cells.live_;
+          cells.write(r, v, [&](u32 l) -> u16 { return ram[offset(l) >> 1]; });
+          //(Sapphire docs/53: the unlock itself starts the CPU - its first pictures are in the ring before the SH2 reads it.
+          //Until now they came only with the first 0xca, which the SH2 sent after a picture's end found in the ring's old
+          //contents - the EverDrive menu's wipe pattern has some; a packed launcher's 0xFF fill has none: a black screen)
+          if(huc.on && cells.live_ && !wasLive) {
+            huc.produce(huc.lead, [&](u32 l, u16 w) { ram.write(offset(l) >> 1, w); invalidate(offset(l), 2); });
+            cells.liveTotal = huc.produced;
+          }
+        }
+        else if(huc.on && r == 0xcc) return (n16)huc.samples;   //(docs/44: the PWM samples written so far)
+        else if(!cells.live_) {}
+        else if(r == 0xc7) return cells.bits();
+        else if(r == 0xc9) return (n16)cells.lockedAt;
+      }
+    }
+    if(aceOn) {
+      n22 local = address;
+      if(local >= 0x1c0000) if(local < 0x200000) {
+        { static int nl; if(getenv("ARES_ACE_WHO") && nl++ < 8) fprintf(stderr, "ace who: %s (PC %08x) reads %06x (port %05x)\n", cpu.active() ? "68000" : (m32x.shm.active() ? "master" : "secondary"), cpu.active() ? 0u : (u32)(m32x.shm.active() ? m32x.shm.regs.PC : m32x.shs.regs.PC), (u32)address, (u32)(local - 0x1c0000)); }   //DIAG (Sapphire docs/52)
+        n16 d = ace.access(local - 0x1c0000, ram, ram.size());
+        if(ace.poked >= 0) {  //a poke: the windows that show it see the new byte (the SH2s' code included)
+          u32 word = (u32)ace.poked >> 1;
+          { static s64 wa = -2; static int nlog; if(wa == -2) { wa = -1; if(auto e = getenv("ARES_CART_WATCH")) wa = strtoll(e, nullptr, 0); }   //DIAG (Sapphire docs/52)
+            if(wa >= 0 && (s64)(word >> 18) == (wa >> 19) && nlog++ < 20) fprintf(stderr, "cart watch: the card engine poked %06x (port %05x)\n", (u32)ace.poked, (u32)(local - 0x1c0000)); }
+          for(u32 n : range(8)) if(bank[n] == word >> 18) invalidate(n << 19 | (word << 1 & 0x7ffff), 2);
+        }
+        return d;
+      }
+    }
     u32 word = offset(address) >> 1;
     if(gotx) {
       u32 off = (word & 0x3ffff) << 1; n16 v;
@@ -563,10 +639,24 @@ struct EverDrivePro : Interface {
     if(!writeEnable || writeProtect) return;
     u32 word = offset(address) >> 1;
     if(dracx && word >> 18 == bank[7]) dxWrite7((word & 0x3ffff) << 1, upper, lower, data);   //(the bank's memory too)
+    { static s64 wa = -2; if(wa == -2) { wa = -1; if(auto e = getenv("ARES_CART_WATCH")) wa = strtoll(e, nullptr, 0); }   //DIAG (Sapphire docs/52)
+      if(wa >= 0 && (s64)word == (wa >> 1)) fprintf(stderr, "cart watch: %06x <- %04x (bus address %06x, upper %d lower %d)\n", (u32)wa, (u32)data, (u32)address, (int)upper, (int)lower); }
     if(upper) ram[word].byte(1) = data.byte(1);
     if(lower) ram[word].byte(0) = data.byte(0);
     u32 local = (n22)address;
     invalidate(local & ~1u, 2);
+    //DIAG (Sapphire docs/51): ARES_CART_DUMP=<cart offset>:<bytes>:<file> - when the block's last word is written (a
+    //command 101 block ends there), the block is appended to <file> with its count before it (u32): what the
+    //owner's USB script would read with edlink memrd
+    static s64 dOff = -2, dLen; static FILE* dFile;
+    if(dOff == -2) { dOff = -1; if(auto e = getenv("ARES_CART_DUMP")) { long long o, l; char f[512];
+      if(sscanf(e, "%lli:%lli:%511s", &o, &l, f) == 3) { dOff = o; dLen = l; dFile = fopen(f, "wb"); } } }
+    if(dOff >= 0 && dFile && (s64)word * 2 == dOff + dLen - 2) {
+      static u32 nDump; u32 fr = ++nDump;   //(the block's count)
+      fwrite(&fr, 4, 1, dFile);
+      for(s64 k = 0; k < dLen / 2; k++) { u16 w = ram[(dOff >> 1) + k]; u8 b[2] = {(u8)(w >> 8), (u8)w}; fwrite(b, 1, 2, dFile); }
+      fflush(dFile);
+    }
   }
 
   auto corrupt(u32 word, n16 data) -> void {
@@ -639,6 +729,11 @@ struct EverDrivePro : Interface {
   auto power(bool reset) -> void override {
     dx = {};   //(dracx: the engine at its reset until the start read)
     gx = {};   //(gotx: the same; off at the console's reset too, docs/36)
+    if(auto e = getenv("ARES_ACE")) aceOn = e[0] == '1';
+    ace.reset();
+    huc.power();
+    cells.power();
+    if(huc.on) { cells.liveFifo(huc.produced); if(getenv("ARES_HUC_VCHECK")) { cells.checkAt = huc.vramAt; cells.checkPic = huc.vramPic; } }
     for(u32 n : range(8)) bank[n] = n;
     mode32x = 0;
     led = 0;

@@ -1,3 +1,4 @@
+extern "C" void aresWatchDump() __attribute__((weak));   //DIAG (Sapphire docs/58): md/m32x/bus-internal.cpp, ARES_WATCH
 auto SH2::exceptionHandler() -> void {
   if(!exceptions) return;
   if(inDelaySlot()) { cyclesUntilRecompilerExit = 0; return; }
@@ -58,6 +59,8 @@ auto SH2::addressErrorDMA() -> void {
 auto SH2::illegalInstruction() -> void {
   if(inDelaySlot()) return illegalSlotInstruction();
   debug(unusual, "[SH2] illegal instruction: 0x", hex(busReadWord(PC - 4), 4L), " @ 0x", hex(PC - 4));
+  if(getenv("ARES_PC")) fprintf(stderr, "[SH2] illegal instruction at %08x: PR %08x  R15 %08x  R0 %08x R1 %08x R2 %08x R3 %08x\n", (u32)(PC - 4), (u32)PR, (u32)R[15], (u32)R[0], (u32)R[1], (u32)R[2], (u32)R[3]);   //DIAG (Sapphire docs/58)
+  if(getenv("ARES_PC") && aresWatchDump) aresWatchDump();   //DIAG: the watched writes (md/m32x/bus-internal.cpp)
   static constexpr u8 vector = 0x04;
   push(SR);
   push(PC - 4);

@@ -38,6 +38,7 @@ struct VDP : Thread {
   auto debugVSRAM(u32 a) const -> u16 { return a < 40 ? (u16)vsram.memory[a] : 0; }
   auto hcounter() const -> u32 { return state.hcounter; }
   auto vcounter() const -> u32 { return state.vcounter; }
+  u64 diagFrames = 0;   //(DIAG: vblanks seen, for ARES_VSRAM_LOG)
   auto field() const -> bool { return state.field; }
   auto hblank() const -> bool { return state.hblank; }
   auto vblank() const -> bool { return state.vblank; }

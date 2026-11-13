@@ -82,6 +82,20 @@ auto M32X::readInternal(n1 upper, n1 lower, n32 address, n16 data) -> n16 {
   return data;
 }
 
+//DIAG (Sapphire docs/58): ARES_WATCH=<lo>,<hi> (hex, SDRAM offsets) - the last 1,024 SH2 writes into the range are kept,
+//with the writing CPU's PC, PR and R15, and printed at an illegal instruction (exceptions.cpp, ARES_PC=1)
+static u32 diagWatchLo = 0, diagWatchHi = 0; static int diagWatchInit = 0;
+struct DiagWatch { u32 a, d, pc, pr, sp; u8 cpu, mask; };
+static DiagWatch diagW[1024]; static u32 diagWn = 0;
+extern "C" void aresWatchDump() {
+  if(!diagWatchHi) return;
+  const u32 n = diagWn < 1024 ? diagWn : 1024;
+  fprintf(stderr, "[watch] the last %u writes into SDRAM %05x-%05x (of %u):\n", n, diagWatchLo, diagWatchHi, diagWn);
+  for(u32 i = diagWn - n; i != diagWn; i++) { const DiagWatch& w = diagW[i & 1023];
+    fprintf(stderr, "[watch] %c %05x %s= %04x  pc %08x pr %08x r15 %08x\n", w.cpu ? 's' : 'm', w.a, w.mask == 3 ? "" : w.mask == 2 ? "hi " : "lo ", w.d, w.pc, w.pr, w.sp); }
+  diagWatchHi = 0;   //(once)
+}
+
 auto M32X::writeInternal(n1 upper, n1 lower, n32 address, n16 data) -> void {
   if(address >= 0x0000'4000 && address <= 0x0000'43ff) {
     return writeInternalIO(upper, lower, address, data);
@@ -113,6 +127,10 @@ auto M32X::writeInternal(n1 upper, n1 lower, n32 address, n16 data) -> void {
   }
 
   if(address >= 0x0600'0000 && address <= 0x0603'ffff) {
+    if(!diagWatchInit) { diagWatchInit = 1; if(const char* e = getenv("ARES_WATCH")) { char* q; diagWatchLo = (u32)strtoul(e, &q, 16) & 0x3ffff; diagWatchHi = *q == ',' ? (u32)strtoul(q + 1, nullptr, 16) & 0x7ffff : 0; } }
+    if(diagWatchHi) { const u32 a = address & 0x3ffff;
+      if(a >= diagWatchLo && a < diagWatchHi) { auto& c = shm.active() ? shm : shs;
+        diagW[diagWn++ & 1023] = {a, (u32)data, (u32)c.regs.PC, (u32)c.regs.PR, (u32)c.regs.R[15], (u8)!shm.active(), (u8)((u32)upper << 1 | (u32)lower)}; } }
     stats.sdramWrite++;
     busCharge(timing.sdramWrite, timing.holdWrite);
     if(upper) sdram[address >> 1 & 0x1ffff].byte(1) = data.byte(1);
