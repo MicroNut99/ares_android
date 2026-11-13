@@ -192,15 +192,19 @@ struct EverDrivePro : Interface {
   //  kind 2: the PC Engine CPU runs in the I/O page (below $2000) after having run above it (gotx: the last 64 PCs)
   //  kind 3: SELECT asked by the SH2 (the cores never give it: RUN + SELECT is the PC Engine's soft reset)
   //  kind 4: the backup RAM differs from the cart's (the cart's sram is uninitialised)
-  enum TrapCore : u32 { TrapDracx, TrapGotx, TrapCores };
+  enum TrapCore : u32 { TrapDracx, TrapGotx, TrapSapphire, TrapCores };
   inline static u64 trapN[TrapCores][8] = {};
   static auto coreTrap(u32 core, u32 kind, const string& what) -> void {
-    static const char* names[TrapCores] = {"dracx", "gotx"};
+    static const char* names[TrapCores] = {"dracx", "gotx", "sapphire"};
     u64 n = ++trapN[core][kind & 7];
     if(n == 1) print("[", names[core], " TRAP] ", what, "\n");
     else if((n & (n - 1)) == 0) print("[", names[core], " TRAP] (x", n, ") ", what, "\n");
   }
   auto gxTrap(u32 kind, const string& what) -> void { coreTrap(TrapGotx, kind, what); }
+  //(Sapphire CD32X docs/60) its stand-in for the cart's PC Engine (sapphire-huchost.hpp: no core yet) takes the same
+  //kinds, so a run shows what the core-to-be will not serve: chip 1 after the start (the System Card and track 2 are
+  //the engine's there, as in both cores), SELECT, the CPU below $2000 at a frame's end
+  auto spTrap(u32 kind, const string& what) -> void { coreTrap(TrapSapphire, kind, what); }
   auto dxTrap(u32 kind, const string& what) -> void { coreTrap(TrapDracx, kind, what); }
   static constexpr u32 GxBank = 26, GxDataBank = 16, GxScBank = 27, GxLba0 = 3590, GxSectors = 1882, GxPageSectors = 992;
 
@@ -523,6 +527,7 @@ struct EverDrivePro : Interface {
 
   auto read(n1 upper, n1 lower, n24 address, n16 data) -> n16 override {
     if(cells.on) {
+      if(huc.pcLow) { spTrap(2, {"the PC Engine's CPU at $", hex(huc.pcAt, 4L), " at a frame's end (the I/O page) after having run above $2000"}); huc.pcLow = 0; }
       n22 local = address;
       if(huc.on && huc.psgFn && !huc.psgNow) huc.psgRelease(vdp.vcounter(), [&](u32 l, u16 w) { ram.write(offset(l) >> 1, w); invalidate(offset(l), 2); });   //(docs/55: a frame's PSG writes a vertical blank)
       if(huc.on && huc.pace) {   //(Sapphire docs/55) the stand-in's game at its own rate: one frame for each vertical blank passed, while the SH2 allows
@@ -550,6 +555,8 @@ struct EverDrivePro : Interface {
         u32 off = local - 0x1c0000, r = off >> 1 & 0xff;
         if(off & 0x20000) {
           u32 v = off >> 9 & 0xff;
+          if(huc.on && cells.live_ && r == 0xcd && (v & 0x04)) {   //(docs/60: as the cores - RUN + SELECT is the PC Engine's reset pair)
+            spTrap(3, "SELECT asked by the SH2: a PC Engine CD core never gives it (RUN + SELECT is the PC Engine's reset)"); v &= 0xfb; }
           if(cells.live_ && huc.write(r, v)) return data;   //(the pad only after the unlock: a start-up scan of the window wrote it 0-255)
           if(huc.on && cells.live_ && r == 0xca) {   //(docs/46: only after the unlock - the start-up scan wrote 0xca 0-255, and the pictures it made went into the ring before the disc's loads; the pictures the SH2 will want: written before the store reads them)
             u32 at = cells.sh2At + (u8)(v - cells.sh2At);
@@ -592,6 +599,10 @@ struct EverDrivePro : Interface {
       }
     }
     u32 word = offset(address) >> 1;
+    if(huc.on && cells.live_ && word >> 18 >= 16 && word >> 18 <= 30) {   //(Sapphire docs/60: chip 1 the engine's once it runs)
+      spTrap(0, {"the console read PSRAM chip 1 (bank ", word >> 18, ", +", hex((word & 0x3ffff) << 1, 5L), ") after the start: the engine's (the System Card, track 2) - read as 0xFFFF"});
+      return 0xffff;
+    }
     if(gotx) {
       u32 off = (word & 0x3ffff) << 1; n16 v;
       if(word >> 18 == GxBank && gxRead(off, v)) return v;
@@ -628,6 +639,10 @@ struct EverDrivePro : Interface {
     if(gotx && gx.on && offset(address) >> 19 >= 16 && offset(address) >> 19 <= 30 && offset(address) >> 19 != GxBank) {
       gxTrap(1, {"the console wrote PSRAM chip 1 (bank ", offset(address) >> 19, ") after the start: on the cart the engine owns it - write lost"});
       return;
+    }
+    if(huc.on && cells.live_) {   //(Sapphire docs/60: the same)
+      u32 b = offset(address) >> 19;
+      if(b >= 16 && b <= 30) { spTrap(1, {"the console wrote PSRAM chip 1 (bank ", b, ") after the start: the engine's - write lost"}); return; }
     }
     if(dracx && dx.on) {   //(DraculaX docs/171: chip 1 the engine's once started; its windows 6 and 7 still the core's)
       u32 b = offset(address) >> 19;

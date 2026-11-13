@@ -17,6 +17,7 @@ struct SapphireHuc {
   u16 pad = 0, padLow = 0;
   int (*frameFn)(u16, const u32**) = nullptr;
   int (*audioFn)(const s16**) = nullptr;
+  u32 (*pcFn)() = nullptr; bool pcAbove = false; u32 pcLow = 0, pcAt = 0;   //(docs/60: the CPU's PC at each frame's end, for the board's trap)
   void (*pokeFn)(u32, u8) = nullptr; u32 pokeAt = 0;   //(docs/58)
   void (*warpFn)(int) = nullptr; u8 warpLives = 0;      //(docs/58: the stage select)
   int (*psgFn)(const u16**) = nullptr;   //(docs/54: the frame's PSG register writes)
@@ -52,6 +53,7 @@ struct SapphireHuc {
     if(!h) { fprintf(stderr, "huchost: %s\n", dlerror()); return; }
     auto init = (int (*)(const char*, const char*))dlsym(h, "huchost_init");
     frameFn = (int (*)(u16, const u32**))dlsym(h, "huchost_frame");
+    pcFn = (u32 (*)())dlsym(h, "huchost_pc"); pcAbove = false; pcLow = 0;
     audioFn = (int (*)(const s16**))dlsym(h, "huchost_audio");
     psgFn = (int (*)(const u16**))dlsym(h, "huchost_psg"); psgCount = 0;
     pokeFn = (void (*)(u32, u8))dlsym(h, "huchost_poke");
@@ -69,6 +71,7 @@ struct SapphireHuc {
   template<typename Put> auto produce(u32 want, Put put) -> void {
     while(on && pictures < want) {
       const u32* e = nullptr; int n = frameFn(pad, &e);
+      if(pcFn) { u32 pc = pcFn() & 0xffff; if(pc >= 0x2000) pcAbove = true; else if(pcAbove) { pcLow++; pcAt = pc; } }   //(docs/60: below $2000 after having run above it)
       if(auto w = getenv("ARES_PCM_RAW"); w && (!psgFn || psgNow)) {   //DIAG (docs/54): the PCM capture's sample count at each game frame made (<file>.at, u32) - or, with the writes let in a frame a blank, at each frame let in (psgRelease)
         static FILE* f; if(!f) { string nn = {w, ".at"}; f = fopen(nn, "wb"); }
         if(f) { u32 k = (u32)aresPcmRawSamples; fwrite(&k, 4, 1, f); }
