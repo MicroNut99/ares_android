@@ -76,7 +76,15 @@ auto M32X::power(bool reset) -> void {
   vdp.self = *this;
 }
 
+//GoT docs/62 (GOTX_VBLK_LATE=1, a test): the 32X's blank ends later than the Mega Drive's - here at the last blank
+//line's H blank (H counter 0xb3), after the V counter's wrap to 0 (0xa5), not at that line's start. The console's
+//offset is not known; the stack's command 79 waits for this flag with the V splits' H interrupt masked.
+static int gotxVblankLate = -1, gotxVblankDue = 0;
+
 auto M32X::vblank(bool line) -> void {
+  if(gotxVblankLate < 0) { auto e = getenv("GOTX_VBLK_LATE"); gotxVblankLate = e ? atoi(e) : 0; }
+  if(!line && gotxVblankLate && vdp.vblank) { gotxVblankDue = 1; return; }
+  gotxVblankDue = 0;
   vdp.vblank = line;
   shm.irq.vint.active = line;
   shs.irq.vint.active = line;
@@ -92,6 +100,7 @@ auto M32X::hblank(bool line) -> void {
     vdp.latch.dotshift = vdp.dotshift;
   }
   vdp.hblank = line;
+  if(line && gotxVblankDue) { gotxVblankDue = 0; vdp.vblank = 0; shm.irq.vint.active = 0; shs.irq.vint.active = 0; }
   shm.irq.hint.active = 0;
   shs.irq.hint.active = 0;
   if(line && (!vdp.vblank || io.hintVblank)) {
