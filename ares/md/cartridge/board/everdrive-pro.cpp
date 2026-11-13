@@ -557,6 +557,15 @@ struct EverDrivePro : Interface {
           u32 v = off >> 9 & 0xff;
           if(huc.on && cells.live_ && r == 0xcd && (v & 0x04)) {   //(docs/60: as the cores - RUN + SELECT is the PC Engine's reset pair)
             spTrap(3, "SELECT asked by the SH2: a PC Engine CD core never gives it (RUN + SELECT is the PC Engine's reset)"); v &= 0xfb; }
+          //(Sapphire docs/63) the save port: 2 KB at the battery RAM (bank 31) + 0x1000, which the EverDrive's OS keeps on the SD
+          //card - as the cart core's (fpga/gotcore): 0xd4 / 0xd5 the address, 0xd6 a byte written there and the address stepped
+          //(an even byte the word's high half, as the 68000 sees the bank)
+          if(huc.on && cells.live_ && (r == 0xd4 || r == 0xd5 || r == 0xd6)) {
+            if(r == 0xd4) huc.saveAt = (huc.saveAt & 0x700) | v;
+            else if(r == 0xd5) huc.saveAt = (huc.saveAt & 0xff) | (v & 7) << 8;
+            else { u32 b = 0x1000 + huc.saveAt, w = 31 << 18 | b >> 1; n16 o = ram[w]; ram.write(w, b & 1 ? (n16)((o & 0xff00) | v) : (n16)((o & 0x00ff) | v << 8)); huc.saveAt = (huc.saveAt + 1) & 0x7ff; }
+            return data;
+          }
           if(cells.live_ && huc.write(r, v)) return data;   //(the pad only after the unlock: a start-up scan of the window wrote it 0-255)
           if(huc.on && cells.live_ && r == 0xca) {   //(docs/46: only after the unlock - the start-up scan wrote 0xca 0-255, and the pictures it made went into the ring before the disc's loads; the pictures the SH2 will want: written before the store reads them)
             u32 at = cells.sh2At + (u8)(v - cells.sh2At);
@@ -579,6 +588,8 @@ struct EverDrivePro : Interface {
           }
         }
         else if(huc.on && r == 0xcc) return (n16)huc.samples;   //(docs/44: the PWM samples written so far)
+        else if(huc.on && cells.live_ && r == 0xd7) { u32 b = 0x1000 + huc.saveAt; n16 o = ram[31 << 18 | b >> 1]; huc.saveAt = (huc.saveAt + 1) & 0x7ff; return (n16)(b & 1 ? o & 0xff : o >> 8); }   //(docs/63: the save port's read)
+        else if(huc.on && cells.live_ && r == 0xd8) return (n16)(huc.peekFn ? huc.peekFn(huc.pokeAt) : 0xff);   //(docs/63: the peek)
         else if(!cells.live_) {}
         else if(r == 0xc7) return cells.bits();
         else if(r == 0xc9) return (n16)cells.lockedAt;

@@ -19,6 +19,8 @@ struct SapphireHuc {
   int (*audioFn)(const s16**) = nullptr;
   u32 (*pcFn)() = nullptr; bool pcAbove = false; u32 pcLow = 0, pcAt = 0;   //(docs/60: the CPU's PC at each frame's end, for the board's trap)
   void (*pokeFn)(u32, u8) = nullptr; u32 pokeAt = 0;   //(docs/58)
+  u8 (*peekFn)(u32) = nullptr;                          //(docs/63: the game's RAM read at pokeAt)
+  u32 saveAt = 0;                                        //(docs/63: the save port's address, 0-2047)
   void (*warpFn)(int) = nullptr; u8 warpLives = 0;      //(docs/58: the stage select)
   int (*psgFn)(const u16**) = nullptr;   //(docs/54: the frame's PSG register writes)
   u32 psgCount = 0;
@@ -57,6 +59,7 @@ struct SapphireHuc {
     audioFn = (int (*)(const s16**))dlsym(h, "huchost_audio");
     psgFn = (int (*)(const u16**))dlsym(h, "huchost_psg"); psgCount = 0;
     pokeFn = (void (*)(u32, u8))dlsym(h, "huchost_poke");
+    peekFn = (u8 (*)(u32))dlsym(h, "huchost_peek");
     warpFn = (void (*)(int))dlsym(h, "huchost_warp");
     if(!getenv("ARES_HUC_PSGRING")) psgFn = nullptr;
     psgNow = getenv("ARES_HUC_PSGRING") && getenv("ARES_HUC_PSGRING")[0] == '2'; psgWw = psgWr = psgFw = psgFr = 0; psgVc = 0;
