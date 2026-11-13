@@ -174,7 +174,7 @@ struct EverDrivePro : Interface {
     u32 tab[3 + 6 * 101] = {};
     std::vector<u8> rom;                    //the System Card, from bank 27 at the start
     bool autorun = false, asked = false, live = false, fell = false; s32 want0 = 0;   //(GoT docs/41, 45: the key 'GTAR', the traps)
-    bool again = false; u16 pkHi = 0, pkA = 0;   //(GoT docs/58, step 20: the key 'GTRS' taken - the next start is a restart; the poke port's address)
+    bool again = false, pkBr = false; u16 pkHi = 0, pkA = 0;   //(GoT docs/63, step 21: pkBr - the poke port and the window's first 2 KB are the backup RAM)   //(GoT docs/58, step 20: the key 'GTRS' taken - the next start is a restart; the poke port's address)
   } gx;
   //GoT docs/45: error traps - what the console's cart does differently from a plain emulation, modelled as the core does it
   //and printed once each ("[gotx TRAP] ..."), so an ares run shows the console's failure modes: the console reading or
@@ -374,7 +374,7 @@ struct EverDrivePro : Interface {
   }
   //bank 26 (docs/36 §2, docs/38): a read; false = map_ssf answers (the bank's memory) - before the key everything is his
   //the core's step modelled (GOTX_STEP, default 19: SELECT given, the step readable; 18 and before: SELECT masked)
-  static auto gxStep() -> int { static int st = -1; if(st < 0) { auto p = getenv("GOTX_STEP"); st = p ? atoi(p) : 20; } return st; }
+  static auto gxStep() -> int { static int st = -1; if(st < 0) { auto p = getenv("GOTX_STEP"); st = p ? atoi(p) : 21; } return st; }
   //GoT docs/58, step 20: the engine started again after 'GTRS' - its reset alone; the memories, the stamps, the frame count go on
   auto gxRestart() -> void {
     if(!gotm_restart()) return;
@@ -392,10 +392,11 @@ struct EverDrivePro : Interface {
         gx.pad = p; if(gxMasks.empty()) gotm_pad_now(gx.pad); }
       return false;
     }
+    if(gxStep() >= 21 && off >= 0x4a000 && off < 0x4b000) { gx.pkBr = off >> 1 & 1; return false; }   //(GoT docs/63, step 21: + 0x4a000 + (m << 1))
     if(gxStep() >= 20 && off >= 0x4d000 && off < 0x4e000) { gx.pkHi = off >> 1 & 0x7ff; return false; }   //(docs/58: the poke port, by reads)
     if(gxStep() >= 20 && off >= 0x4f000 && off < 0x50000) {
       gx.pkA = gx.pkHi << 2 | (off >> 9 & 3);
-      if(off & 0x800 && gx.on) { dxSync(); gotm_base_ram()[gx.pkA & 0x1fff] = off >> 1;
+      if(off & 0x800 && gx.on) { dxSync(); if(gx.pkBr) gotm_bram()[gx.pkA & 0x7ff] = off >> 1; else gotm_base_ram()[gx.pkA & 0x1fff] = off >> 1;
         if(getenv("GOTX_TRACE")) print("[gotx] poke ", hex(gx.pkA, 4L), " <- ", hex(off >> 1 & 0xff, 2L), " at machine frame ", gotm_frame(), "\n"); }
       return false;
     }
@@ -421,7 +422,8 @@ struct EverDrivePro : Interface {
     if(!gx.on) { value = 0; return true; }
     dxSync();
     u32 w = off >> 1;
-    if(w < 0x10000) value = gotm_vram()[w];
+    if(w < 0x400 && gx.pkBr) value = gotm_bram()[2 * w] | gotm_bram()[2 * w + 1] << 8;   //(GoT docs/63: the backup RAM, its even byte low)
+    else if(w < 0x10000) value = gotm_vram()[w];
     else if((w -= 0x10000) < 0x400) value = gotm_stamps()[w];
     else if(w < 0x600) value = gotm_colors()[w - 0x400] & 0x1ff;
     else if(w < 0x700) value = gotm_sat()[w - 0x600];
