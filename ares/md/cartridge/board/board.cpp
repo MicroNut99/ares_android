@@ -1,6 +1,10 @@
 #include "urr-fx/urr_fx.h"
 #include "dracx/dxm.h"   //DraculaX CD32X (docs/101): the EverDrive's 'dracx' engine, the PC Engine CD machine
 #include "gotx/gotm.h"   //Gate of Thunder CD32X (docs/37): the EverDrive's 'gotx' engine, the same machine with its timer
+#define SAPM_CXX_NS   //Sapphire CD32X (docs/66): the EverDrive's 'sapx' engine - the machine with the Arcade Card, in namespace sapx
+namespace sapx {
+#include "sapx/sapm.h"
+}
 namespace Board {
 
 //U-R-R (MicroNut99/rev32xcd cartridge/fpga): the Mega EverDrive PRO FPGA core's engine, when the

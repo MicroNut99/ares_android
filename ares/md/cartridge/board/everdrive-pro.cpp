@@ -114,7 +114,7 @@ struct EverDrivePro : Interface {
     {"82df47ae5e547e9ab496dd64e04a072bbeb976b35369a61c79123cac8bc8b5a2", "krikzz map_mcd (the Mega-CD core)", ""},
     {"ca5c1423c347d1ef7279362ac30905f1d9cca272a0b5181a1c7416af563caa80", "krikzz SE (the simplified mapper)", ""},
   };
-  static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx"};    //the models this board has (more as cores are added)
+  static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "sapx"};    //the models this board has (more as cores are added)
 
   auto identifyRbf() -> void {
     rbfModel = "";
@@ -192,10 +192,10 @@ struct EverDrivePro : Interface {
   //  kind 2: the PC Engine CPU runs in the I/O page (below $2000) after having run above it (gotx: the last 64 PCs)
   //  kind 3: SELECT asked by the SH2 (the cores never give it: RUN + SELECT is the PC Engine's soft reset)
   //  kind 4: the backup RAM differs from the cart's (the cart's sram is uninitialised)
-  enum TrapCore : u32 { TrapDracx, TrapGotx, TrapSapphire, TrapCores };
+  enum TrapCore : u32 { TrapDracx, TrapGotx, TrapSapphire, TrapSapx, TrapCores };
   inline static u64 trapN[TrapCores][8] = {};
   static auto coreTrap(u32 core, u32 kind, const string& what) -> void {
-    static const char* names[TrapCores] = {"dracx", "gotx", "sapphire"};
+    static const char* names[TrapCores] = {"dracx", "gotx", "sapphire", "sapx"};
     u64 n = ++trapN[core][kind & 7];
     if(n == 1) print("[", names[core], " TRAP] ", what, "\n");
     else if((n & (n - 1)) == 0) print("[", names[core], " TRAP] (x", n, ") ", what, "\n");
@@ -208,11 +208,59 @@ struct EverDrivePro : Interface {
   auto dxTrap(u32 kind, const string& what) -> void { coreTrap(TrapDracx, kind, what); }
   static constexpr u32 GxBank = 26, GxDataBank = 16, GxScBank = 27, GxLba0 = 3590, GxSectors = 1882, GxPageSectors = 992;
 
-  auto frequency() -> u32 override { return dracx || gotx ? MasterClock : Interface::frequency(); }
+  //Sapphire CD32X (MicroNut99/Sapphire_CD32X docs/62-66): the 'sapx' configuration - Gate of Thunder's console-proven cart
+  //core (its step 20: krikzz's map_ssf unchanged, the whole contract in bank 26, the System Card at bank 27) with what
+  //Sapphire's game needs more (fpga/gotcore/make_core.py, core ID 0x5A01, step A1 in the busy word's high byte):
+  //  - the Arcade Card (sap_ac.sv, the lean one): its 2 MB in PSRAM chip 1 from bank 16 (an even byte the word's high
+  //    half), taken from there at the start (the card at power-on is what the cart's PSRAM holds: Mednafen's is zero);
+  //    the busy word's bit 2 when the game uses what the lean card leaves out;
+  //  - the sector port in place of GoT's PSRAM feed: the SH2 gives the CD unit each sector - a read of + 0x47000 starts
+  //    one at the LBA wanted now (+ 0x40000 / + 0x40002 bits 4-0), reads of + 0x46000 + (byte << 1) its 2,048 bytes in
+  //    order, + 0x47800 ends it; the busy word's (+ 0x40004) bit 1 says a sector is wanted. While the CD unit waits for
+  //    one, the engine's master clock stands still (the machine's sapm_waiting), as on the cart;
+  //  - the poke port (GoT's step 20) and Sapphire's CD RAM side of it: + 0x43000 + (h << 1), h bit 3 CD RAM, bits 2-0 its
+  //    8 KB bank; + 0x42000 + (a << 1) the peek (base RAM's byte at + 0x40002's high byte; CD RAM's at + 0x40010: the
+  //    byte, then bit 7 "valid");
+  //  - GoT's sound log (+ 0x4E000), the key 'GTRS' (the engine's reset alone), SELECT given (step 19 on); no auto-RUN.
+  //The machine is tools/m2host/sapm.c (board/sapx: Dracula X's dxm.c with the card, equal to Mednafen from power-on,
+  //Sapphire docs/53), in namespace sapx. Not modelled, as dracx and gotx: the engine's own master-clock holds, the save state.
+  bool sapx = false;                        //rbfModel == "sapx"
+  struct Sx {
+    bool on = false, armed = false, again = false;   //started; the key taken; 'GTRS' taken (the next start is a restart)
+    u16 cfgHi = 0; u32 cfg[256] = {};       //the load port: FwState's words (cd_fw.h)
+    u8 pad = 0;
+    u32 tab[3 + 6 * 101] = {};
+    std::vector<u8> rom;                    //the System Card, from bank 27 at the start
+    bool live = false, fell = false;        //(the PC Engine CPU above $2000 once; the trap given)
+    u16 pkAh = 0, pkA = 0; u8 pkHi = 0;     //the poke port: the address's bits 12-2, the address; h
+    u8 prQ = 0; bool prV = false;           //the CD RAM peek's byte, and that it is there
+    bool full = false; u32 have = 0, spLba = 0, spN = 0; u8 sec[2048] = {};   //the sector port: the CD unit's next sector
+    u64 sectors = 0, waits = 0; u32 flags = 0;
+  } sx;
+  static constexpr u32 SxBank = 26, SxScBank = 27, SxCardBank = 16;
+  auto sxTrap(u32 kind, const string& what) -> void { coreTrap(TrapSapx, kind, what); }
+
+  auto frequency() -> u32 override { return dracx || gotx || sapx ? MasterClock : Interface::frequency(); }
 
   //the cart's thread: the machine to its own time, a few hundred master clocks at a time; while it waits for a
   //sector (dxm_waiting), its time stands still and only the thread's goes on
   auto main() -> void override {
+    if(sapx) {
+      if(!sx.on) return step(256);
+      if(getenv("SAPX_TRACE")) { static u64 n; if(++n % 83'000 == 0) print("[sapx] machine frame ", sapx::sapm_frame(), " time ", (s64)sapx::sapm_now(), " drive next ", sapx::sapm_drive_next(), " waits ", sx.waits, " sectors ", sx.sectors, " missed ", sapx::sapm_missed(), " pad ", hex(sx.pad, 2L), "\n"); }
+      s64 t0 = sapx::sapm_now(), t = sapx::sapm_run_until(t0 + 256);
+      {   //(GoT docs/45: the CPU in the I/O page - the cart's ring stands there; not the reset's own first PCs)
+        unsigned nx; const u16* pcs = sapx::sapm_pcs(&nx); u16 pc = pcs[(nx + 511) & 511];
+        if(pc >= 0x2000) sx.live = true;
+        else if(sx.live && !sx.fell) {
+          sx.fell = true; string l = {"the PC Engine CPU runs at PC ", hex(pc, 4L), " (the I/O page) at machine frame ", sapx::sapm_frame(), "; the last 64 PCs:"};
+          for(u32 i : range(64)) l.append(" ", hex(pcs[(nx + 448 + i) & 511], 4L));
+          sxTrap(2, l);
+        }
+      }
+      if(sapx::sapm_waiting()) { sx.waits++; return step(256); }   //(the CD unit waits for its sector: the engine's time stands still)
+      return step(t <= t0 ? 256 : (u32)(t - t0));
+    }
     if(gotx) {
       if(!gx.on) return step(256);
       if(getenv("GOTX_TRACE")) { static u64 n; if(++n % 83'000 == 0) print("[gotx] machine frame ", gotm_frame(), " time ", (s64)gotm_now(), " drive next ", gotm_drive_next(), " missed ", gotm_missed(), " pad reads ", gxPadReads, " pad ", hex(gx.pad, 2L), "\n"); }
@@ -454,10 +502,152 @@ struct EverDrivePro : Interface {
     else gx.cfg[off >> 2 & 0xff] = gx.cfgHi << 16 | data;
   }
 
+  //SAPX_MASKS / SAPX_HASHES / SAPX_POKES / SAPX_BRAM: a recording's pad from power-on (u16 a frame, taken at each frame's end
+  //as tools/m2host/sapm_pc.c does), each frame's sapm_hash, the recording's RAM writes (u32 frame, address, value: below
+  //0x2000 base RAM, from 0x2000 CD RAM - sapm_pc's RUN_POKES), the backup RAM at power-on
+  inline static std::vector<u16> sxMasks;
+  inline static std::vector<u32> sxPokes;
+  inline static FILE* sxHashes = nullptr;
+  static auto sxFrame(void* user, long k) -> void {
+    auto* e = (EverDrivePro*)user;
+    if(sxHashes) { fprintf(sxHashes, "frame %ld hash %08x\n", k, sapx::sapm_hash(0)); fflush(sxHashes); }
+    if(!sxMasks.empty()) sapx::sapm_pad(k + 1 < (long)sxMasks.size() ? sxMasks[k + 1] : 0);
+    for(u32 i = 0; i + 2 < sxPokes.size(); i += 3) if(sxPokes[i] == (u32)(k + 1)) {   //(after this frame's hash, before the next frame)
+      u32 a = sxPokes[i + 1];
+      if(a < 0x2000) sapx::sapm_base_ram()[a] = (u8)sxPokes[i + 2]; else if(a - 0x2000 < 0x10000) sapx::sapm_cd_ram()[a - 0x2000] = (u8)sxPokes[i + 2];
+    }
+    if(e && (sapx::sapm_card_flags() & 1) && !(e->sx.flags & 1)) {
+      e->sx.flags |= 1;
+      e->sxTrap(5, {"the game used what the cart's lean Arcade Card leaves out (sap_ac.sv FULL = 0: control bits 3/5/6, a right shift, a rotate) at machine frame ", k, ": the busy word's bit 2 - the console's card does it wrong"});
+    }
+  }
+  //the sector port's sector, when it is the one the drive reads (the CD unit takes it: the port is empty again)
+  static auto sxHave(void* user, s32 lba) -> int { auto& s = ((EverDrivePro*)user)->sx; return s.full && (s32)s.have == lba; }
+  static auto sxSector(void* user, s32 lba, u8* out) -> int {
+    auto& s = ((EverDrivePro*)user)->sx;
+    if(!s.full || (s32)s.have != lba) return 0;
+    ::memcpy(out, s.sec, 2048); s.full = false; s.sectors++;
+    return 1;
+  }
+  auto sxStart() -> void {
+    sx.rom.resize(256_KiB);
+    for(u32 n : range(128_KiB)) { n16 w = ram[SxScBank << 18 | n]; sx.rom[2 * n] = w >> 8; sx.rom[2 * n + 1] = w; }
+    ::memset(sx.tab, 0, sizeof sx.tab);
+    sx.tab[0] = sx.cfg[12]; sx.tab[1] = sx.cfg[13]; sx.tab[2] = sx.cfg[14];
+    for(u32 t : range(33)) {
+      u32* x = sx.tab + 3 + 6 * t; const u32* c = sx.cfg + 16 + 4 * t;
+      x[0] = c[0]; x[1] = c[1]; x[2] = c[2]; x[3] = c[3]; x[4] = (c[3] & 4) ? 1 : 0; x[5] = (c[3] & 4) ? 2048 : 2352;
+    }
+    std::vector<u8> bram;   //(Sapphire never uses it - docs/62 section 5; the cart's sram is uninitialised: GoT's GOTX_BRAM_GARBAGE)
+    if(auto p = getenv("SAPX_BRAM")) if(FILE* f = fopen(p, "rb")) { bram.resize(2048); if(fread(bram.data(), 1, 2048, f) != 2048) bram.clear(); fclose(f); }
+    if(getenv("SAPX_BRAM_GARBAGE")) { bram.resize(2048); for(u32 n : range(2048)) bram[n] = n & 1 ? 0x0f : 0xff; }
+    if(!sapx::sapm_power(sx.rom.data(), bram.empty() ? nullptr : bram.data(), (const s32*)sx.tab, sxSector, this)) {
+      print("[EverDrive PRO] sapx: the disc's table from the load port was not taken\n"); return;
+    }
+    {   //the card's 2 MB: what PSRAM chip 1 holds from bank 16 (the core reads and writes it there; Mednafen's card starts at zero)
+      u8* c = sapx::sapm_card(); u32 nz = 0;
+      for(u32 n : range(1_MiB)) { n16 w = ram[SxCardBank << 18 | n]; c[2 * n] = w >> 8; c[2 * n + 1] = w; if(w) nz++; }
+      if(nz) sxTrap(4, {"the Arcade Card's 2 MB (PSRAM chip 1, banks 16-19) hold ", nz, " non-zero words at the start: the game sees what the EverDrive left there (Mednafen's card is all zero) - clear them before the key"});
+    }
+    sxMasks.clear(); sxPokes.clear();
+    if(auto p = getenv("SAPX_MASKS")) if(FILE* f = fopen(p, "rb")) { u16 m; while(fread(&m, 2, 1, f) == 1) sxMasks.push_back(m); fclose(f);
+      print("[EverDrive PRO] sapx: the pad from ", p, " (", sxMasks.size(), " frames)\n"); }
+    if(auto p = getenv("SAPX_POKES")) if(FILE* f = fopen(p, "rb")) { u32 v; while(fread(&v, 4, 1, f) == 1) sxPokes.push_back(v); fclose(f); }
+    if(auto p = getenv("SAPX_HASHES")) sxHashes = fopen(p, "w");
+    sapx::sapm_on_frame(sxFrame, this);
+    sapx::sapm_feed(sxHave);
+    if(sxMasks.empty()) sapx::sapm_pad_now(sx.pad);
+    sx.on = true;
+    print("[EverDrive PRO] sapx: the engine started (tracks ", sx.tab[0], "-", sx.tab[1], ", lead-out ", (s32)sx.tab[2], ")\n");
+  }
+  auto sxRestart() -> void {   //(GoT docs/58: the engine started again after 'GTRS' - its reset alone; the memories go on)
+    if(!sapx::sapm_restart()) return;
+    sx.live = false; sx.fell = false;
+    if(sxMasks.empty()) sapx::sapm_pad_now(sx.pad);
+    sx.on = true; sx.again = false;
+    print("[EverDrive PRO] sapx: the engine started again (GTRS) at machine frame ", sapx::sapm_frame(), "\n");
+  }
+  //bank 26: a read; false = map_ssf answers (the bank's memory) - before the key everything is his but the ports' reads
+  auto sxRead(u32 off, n16& value) -> bool {
+    if(off >= 0x48000 && off < 0x49000) {   //the pad (map_got: 0 until the start; SELECT given)
+      if(sx.on) { u8 p = off >> 4;
+        if(p != sx.pad && getenv("SAPX_TRACE")) print("[sapx] pad ", hex(p, 2L), " at machine frame ", sapx::sapm_frame(), "\n");
+        sx.pad = p; if(sxMasks.empty()) { dxSync(); sapx::sapm_pad_now(sx.pad); } }
+      return false;
+    }
+    if(off >= 0x4d000 && off < 0x4e000) { sx.pkAh = off >> 1 & 0x7ff; return false; }   //the poke port: the address's bits 12-2
+    if(off >= 0x4f000 && off < 0x50000) {   //its bits 1-0 and, with bit 11, the byte in bits 8-1 written there
+      sx.pkA = sx.pkAh << 2 | (off >> 9 & 3);
+      if(off & 0x800 && sx.on) { dxSync(); u8 d = off >> 1;
+        if(sx.pkHi & 8) sapx::sapm_cd_ram()[(sx.pkHi & 7) << 13 | sx.pkA] = d;   //(Sapphire docs/63: CD RAM, through the CPU's write path)
+        else sapx::sapm_base_ram()[sx.pkA & 0x1fff] = d;
+        if(getenv("SAPX_TRACE")) print("[sapx] poke ", sx.pkHi & 8 ? "CD RAM " : "base RAM ", hex(sx.pkHi & 8 ? (sx.pkHi & 7) << 13 | sx.pkA : sx.pkA, 4L), " <- ", hex(d, 2L), "\n"); }
+      return false;
+    }
+    if(off >= 0x43000 && off < 0x44000) { if(sx.on) sx.pkHi = off >> 1 & 15; return false; }   //h
+    if(off >= 0x42000 && off < 0x43000) {   //the peek: the address's bits 1-0; CD RAM's byte read when h says CD RAM
+      sx.pkA = sx.pkAh << 2 | (off >> 1 & 3);
+      if(sx.pkHi & 8 && sx.on) { dxSync(); sx.prQ = sapx::sapm_cd_ram()[(sx.pkHi & 7) << 13 | sx.pkA]; sx.prV = true; }
+      return false;
+    }
+    if(off >= 0x46000 && off < 0x47000) { if(sx.on) { sx.sec[sx.spN & 2047] = off >> 1; sx.spN++; } return false; }   //a byte, in order
+    if(off >= 0x47000 && off < 0x48000) {
+      if(!sx.on) return false;
+      if(off & 0x800) { sx.full = true; sx.have = sx.spLba;   //the sector's end: the CD unit may take it
+        if(sx.spN != 2048) sxTrap(6, {"a sector given with ", sx.spN, " bytes, not 2,048 (LBA ", sx.spLba, ")"}); }
+      else { dxSync(); sx.spLba = (u32)sapx::sapm_drive_next(); sx.spN = 0; sx.full = false; }   //a sector's start, at the LBA wanted now
+      return false;
+    }
+    if(!sx.armed) return false;
+    if(off >= 0x40000 && off < 0x40100) {
+      dxSync();
+      if(off >> 1 == 0x40080 >> 1 && !sx.on) { if(sx.again) sxRestart(); else sxStart(); }
+      u32 want = sx.on ? (u32)sapx::sapm_drive_next() : 0, a = sx.on ? sapx::sapm_audio() : 0;
+      bool need = !(sx.full && sx.have == want);
+      if(off & 0x10) value = (n16)(sx.prQ << 8 | (sx.prV ? 0x80 : 0));                     //the CD RAM peek: {byte, valid, busy 0}
+      else if(off & 8) value = (n16)a;                                                       //CD-DA's play's start, 15-0
+      else if(off & 4) value = off & 2 ? (n16)((a >> 31 ? 0x8000 : 0) | (a >> 24 & 3) << 13 | (a >> 16 & 0x1f))
+                                       : (n16)(0xa100 | (sx.on ? sapx::sapm_card_flags() & 1 : 0) << 2 | (need ? 2 : 0));   //the busy word
+      else if(off & 2) value = (n16)((want >> 16 & 0x1f) | (sx.on ? sapx::sapm_base_ram()[sx.pkA & 0x1fff] << 8 : 0));
+      else value = (n16)want;
+      return true;
+    }
+    if(off >= 0x4e000 && off < 0x4e800) {       //the sound's write log, + 0x4e400 its write pointer
+      if(!sx.on) { value = 0; return true; }
+      dxSync();
+      unsigned wp; auto* r = sapx::sapm_snd(&wp);
+      value = off & 0x400 ? (n16)wp : (n16)r[off >> 1 & 511];
+      return true;
+    }
+    if(off >= 0x22000) return false;            //(the video window: + 0x00000-0x1ffff, + 0x20000-0x21fff)
+    if(!sx.on) { value = 0; return true; }
+    dxSync();
+    u32 w = off >> 1;
+    if(w < 0x10000) value = sapx::sapm_vram()[w];
+    else if((w -= 0x10000) < 0x400) value = sapx::sapm_stamps()[w];
+    else if(w < 0x600) value = sapx::sapm_colors()[w - 0x400] & 0x1ff;
+    else if(w < 0x700) value = sapx::sapm_sat()[w - 0x600];
+    else if(w < 0x705) value = sapx::sapm_snapshot()[w - 0x700];
+    else if(w >= 0x800) value = sapx::sapm_lines()[(w & 0xff) * 2 + (w >> 8 & 1)] & (w & 0x100 ? 0x1ff : 0x3ff);
+    else value = 0;
+    return true;
+  }
+  auto sxWrite(u32 off, n1 upper, n1 lower, n16 data) -> void {
+    if(off < 0x41000 || off >= 0x41400) return;   //the load port (the bank's memory written too, as on the cart)
+    if(!(off & 2)) sx.cfgHi = data;
+    else if((off >> 2 & 0xff) == 0xff) {
+      u32 key = sx.cfgHi << 16 | data;
+      if(key == 0x47545253) { if(sx.armed && sx.on) { dxSync(); sx.on = false; sx.again = true; sx.pad = 0; } return; }   //'GTRS'
+      sx.armed = key == 0x47544f4e || key == 0x47544152;   //'GTON' ('GTAR' too: the core takes it, without the auto-RUN)
+    }
+    else sx.cfg[off >> 2 & 0xff] = sx.cfgHi << 16 | data;
+  }
+
   auto load() -> void override {
     identifyRbf();
     dracx = rbfModel == "dracx";
     gotx = rbfModel == "gotx";
+    sapx = rbfModel == "sapx";
     ram.allocate(16_MiB >> 1, 0xffff);
     //the EverDrive's RAM is not blank: it keeps whatever was there (other games, the menu).  A fixed
     //pattern instead of 0xffff, so a program that reads memory it never wrote shows it at once (an AND
@@ -614,6 +804,14 @@ struct EverDrivePro : Interface {
       spTrap(0, {"the console read PSRAM chip 1 (bank ", word >> 18, ", +", hex((word & 0x3ffff) << 1, 5L), ") after the start: the engine's (the System Card, track 2) - read as 0xFFFF"});
       return 0xffff;
     }
+    if(sapx) {
+      u32 off = (word & 0x3ffff) << 1; n16 v;
+      if(word >> 18 == SxBank && sxRead(off, v)) return v;
+      if(sx.on && word >> 18 >= 16 && word >> 18 <= 30 && word >> 18 != SxBank) {   //(chip 1 the engine's once started)
+        sxTrap(0, {"the console read PSRAM chip 1 (bank ", word >> 18, ", +", hex((word & 0x3ffff) << 1, 5L), ") after the start: on the cart the engine owns it (the card, the System Card) - read as 0xFFFF"});
+        return 0xffff;
+      }
+    }
     if(gotx) {
       u32 off = (word & 0x3ffff) << 1; n16 v;
       if(word >> 18 == GxBank && gxRead(off, v)) return v;
@@ -646,6 +844,11 @@ struct EverDrivePro : Interface {
   }
 
   auto write(n1 upper, n1 lower, n24 address, n16 data) -> void override {
+    if(sapx && offset(address) >> 19 == SxBank) sxWrite((offset(address) & 0x7ffff), upper, lower, data);
+    if(sapx && sx.on && offset(address) >> 19 >= 16 && offset(address) >> 19 <= 30 && offset(address) >> 19 != SxBank) {
+      sxTrap(1, {"the console wrote PSRAM chip 1 (bank ", offset(address) >> 19, ") after the start: on the cart the engine owns it - write lost"});
+      return;
+    }
     if(gotx && offset(address) >> 19 == GxBank) gxWrite((offset(address) & 0x7ffff), upper, lower, data);   //(map_got takes any write there, docs/36)
     if(gotx && gx.on && offset(address) >> 19 >= 16 && offset(address) >> 19 <= 30 && offset(address) >> 19 != GxBank) {
       gxTrap(1, {"the console wrote PSRAM chip 1 (bank ", offset(address) >> 19, ") after the start: on the cart the engine owns it - write lost"});
@@ -755,6 +958,7 @@ struct EverDrivePro : Interface {
   auto power(bool reset) -> void override {
     dx = {};   //(dracx: the engine at its reset until the start read)
     gx = {};   //(gotx: the same; off at the console's reset too, docs/36)
+    sx = {};   //(sapx: the same)
     if(auto e = getenv("ARES_ACE")) aceOn = e[0] == '1';
     ace.reset();
     huc.power();

@@ -245,3 +245,12 @@ set(_gotx_src ${_gotx}/gx_gotm.cpp ${_gotx}/gx_huc_rt.cpp ${_gotx}/gx_interp.cpp
 target_sources(ares PRIVATE ${_gotx_src})
 set_source_files_properties(${_gotx_src} TARGET_DIRECTORY ares PROPERTIES
     COMPILE_DEFINITIONS TRACECHECK SKIP_UNITY_BUILD_INCLUSION ON)
+
+# Sapphire CD32X (docs/66): the Mega EverDrive PRO's 'sapx' model - the machine with the Arcade Card (tools/m2host/sapm.c),
+# each file through a wrapper that puts it in namespace sapx (its models share dracx's and gotx's names)
+set(_sapx ${CMAKE_CURRENT_SOURCE_DIR}/cartridge/board/sapx)
+set(_sapx_src ${_sapx}/sx_sapm.cpp ${_sapx}/sx_huc_rt.cpp ${_sapx}/sx_interp.cpp ${_sapx}/sx_vdc_model.cpp ${_sapx}/sx_vdc_timing.cpp
+    ${_sapx}/sx_io_model.cpp ${_sapx}/sx_scsi_model.cpp ${_sapx}/sx_ac_model.cpp)
+target_sources(ares PRIVATE ${_sapx_src})
+set_source_files_properties(${_sapx_src} TARGET_DIRECTORY ares PROPERTIES
+    COMPILE_DEFINITIONS TRACECHECK SKIP_UNITY_BUILD_INCLUSION ON)
