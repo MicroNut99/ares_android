@@ -2,6 +2,10 @@
 #include "dracx/dxm.h"   //DraculaX CD32X (docs/101): the EverDrive's 'dracx' engine, the PC Engine CD machine
 #include "gotx/gotm.h"   //Gate of Thunder CD32X (docs/37): the EverDrive's 'gotx' engine, the same machine with its timer
 #include "rrfx/rrfx_board.h"   //Road Rash CD32X (fpga/rrfx): the EverDrive's 'rrfx' renderer core
+#include "cartfx/cartfx.h"   //the CD32X cart compositor (CD32X-BootCamp cartfx/): Hurrican, Jazz REV, SuperTux REV
+#include "ordbg/ordbg_model.h"   //OutRun CD32X (fpga/ordbg): the EverDrive's 'ordbg' debug core
+#include "orfx/orfx_board.h"     //OutRun CD32X (fpga/orfx): the renderer core (with ordbg: 'orfx')
+#include "shfx/shfx_board.h"     //Super Hang-On CD32X FX: the arcade's main CPU and video ('shfx')
 namespace Board {
 
 //U-R-R (MicroNut99/rev32xcd cartridge/fpga): the Mega EverDrive PRO FPGA core's engine, when the
@@ -16,6 +20,7 @@ static urrfx::Engine* urrFx = nullptr;
 #include "realtec.cpp"
 #include "game-genie.cpp"
 #include "ram-cart.cpp"
+#include "mdp.hpp"
 #include "everdrive-pro.cpp"
 #include "mega-32x.cpp"
 #include "debugger.cpp"

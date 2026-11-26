@@ -106,8 +106,31 @@ struct EverDrivePro : Interface {
     {"d1616d7617932b409c01605f12344af275fec8c25b0a69eca50c20aaef137b75", "krikzz map_svp (Virtua Racing's SVP)", ""},
     {"82df47ae5e547e9ab496dd64e04a072bbeb976b35369a61c79123cac8bc8b5a2", "krikzz map_mcd (the Mega-CD core)", ""},
     {"ca5c1423c347d1ef7279362ac30905f1d9cca272a0b5181a1c7416af563caa80", "krikzz SE (the simplified mapper)", ""},
+    //the CD32X cart compositor (CD32X-BootCamp cartfx/quartus/RBF_SHA256.txt; in main since v1.11): v2.3, 14 Nov 2026 -
+    //the PSRAM read in 5 clocks ('cartfx-<game>') and in 8 ('cartfx-<game>8'); v2.2 and v2.1, 13 Nov 2026 (in 5, no counter 9)
+    //v4 and v3 (15 / 14 Nov 2026): Hurrican's only, read in 5; v4 passes CFXTEST 4 on the console. The model is v2.3's
+    //(the same commands): their diagnostic counters 10-14 read 0 here.
+    {"8846413096d9f4d7bf2d3fa95232a888b75a3b04055da33cd00ace526715196e", "cartfx v4 T5 for Hurrican CD32X", "cartfx-hur"},
+    {"ecbf90f7dc911a0b838049351e1a2bb20f7db8c489c4b6638790bdf981bf7bda", "cartfx v3 T5 for Hurrican CD32X", "cartfx-hur"},
+    {"fb671ec9529ad465a86999abc991af6e5cfa970f71287bca75b0a3b53e6cd4ac", "cartfx v2.3 T5 for Hurrican CD32X", "cartfx-hur"},
+    {"620b265be6cea9f94705ac87f5e0f2f83e04711309410f3d53948e339f15f4ac", "cartfx v2.3 T5 for Jazz CD32X REV", "cartfx-oj"},
+    {"b3f596cb87f02f349fbc743ab8badb9e4bcdc869b05785e28aea2f35b472a289", "cartfx v2.3 T5 for SuperTux CD32X REV", "cartfx-stx"},
+    {"92e1fb731684c70129340b637cfd5c374e7002af6629e0ee6d832e04aa6e9020", "cartfx v2.3 T8 for Hurrican CD32X", "cartfx-hur8"},
+    {"7c171d02689b1bec3f9413bbda65ec0fdbd4fd69b9027b4b255b4e0fab51418a", "cartfx v2.3 T8 for Jazz CD32X REV", "cartfx-oj8"},
+    {"ecb80a9297a7934346a571022415b947164d96a177e5c7914b778860ca8f57a1", "cartfx v2.3 T8 for SuperTux CD32X REV", "cartfx-stx8"},
+    {"147a841ae9e29571643f9dd8055c662fefa22069332d92b922ef6aac179ed3a6", "cartfx v2.2 for Hurrican CD32X", "cartfx-hur-v22"},
+    {"764d9bb646d43c7e9d223379b51e16caef579b35e6d8dc3d91dc261ca4477666", "cartfx v2.2 for Jazz CD32X REV", "cartfx-oj-v22"},
+    {"3220a5d76c4fccede5b5fd817d7d7e778ce8b20b3ba40461a63bc306aae37554", "cartfx v2.2 for SuperTux CD32X REV", "cartfx-stx-v22"},
+    {"21a53854c48359c8cc506c1e7eb8036ebb3f5dd00f4138fccfb965d5896927a9", "cartfx v2.1 for Hurrican CD32X", "cartfx-hur-v22"},
+    {"74d8b8b5e840222111b1ca96d95186912da063e1d0fa19f313ba8b66b884ac4e", "cartfx v2.1 for Jazz CD32X REV", "cartfx-oj-v22"},
+    {"768bcc63ed39b01e62f72ba4c3819b3a06f5938c350a14c3bad1c82d96156c1a", "cartfx v2.1 for SuperTux CD32X REV", "cartfx-stx-v22"},
+    //OutRun CD32X (MicroNut99/cannonballcd32x fpga/orfx), built by the owner with Quartus: kit 13 (13 Nov 2026), kit 14 (22 Nov)
+    {"16b06e0ec7cb77d7543f09cca1b7fe3945ab8ccec76a882f95a8a66df68be199", "OutRun CD32X's renderer, kit 13", "orfx"},
+    {"e2a3494875fe1c34a8486be0937490359874d7a9de461d89b7fc2864a53c884c", "OutRun CD32X's renderer, kit 14 (the picture read ahead)", "orfx"},
   };
-  static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "rrfx"};    //the models this board has (more as cores are added)
+  static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "ordbg", "orfx", "cartfx-hur", "cartfx-oj", "cartfx-stx",
+                                               "cartfx-hur8", "cartfx-oj8", "cartfx-stx8",
+                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "rrfx"};    //the models this board has (more as cores are added)
 
   auto identifyRbf() -> void {
     rbfModel = "";
@@ -156,6 +179,59 @@ struct EverDrivePro : Interface {
     return rrLines * 63556 / 1000;
   }
   bool dracx = false;                       //rbfModel == "dracx"
+  //OutRun CD32X's debug core (fpga/ordbg, ordbg_model.h): map_ssf and a recorder answering cart 0x3E0000-0x3EFFFF
+  bool ordbg = false;                       //rbfModel == "ordbg"
+  OrDbg od;
+  //OutRun CD32X's renderer core (fpga/orfx, orfx/orfx_board.h): the debug core above plus the renderer answering cart
+  //0x380000-0x3DFFFF once its key is read
+  bool orfx = false;                        //rbfModel == "orfx"
+  OrFx fx;
+  //Super Hang-On CD32X FX (shfx/shfx_board.h): the arcade's main CPU and video on the cart, the sub's world at cart
+  //0x160000-0x19FFFF, registers at 0x07F000, pictures at 0x300000; its ROMs packed from bank 16
+  bool shfx = false;                        //rbfModel == "shfx"
+  ShFx sh;
+
+  //A fault the console has and the emulator cannot have by itself: a USB read of the cart's memory (edlink memrd) while
+  //the game runs. In krikzz's base (lib_base pi_map.sv, dma.sv, mem_ctrl) the MCU's address and OE then replace the
+  //console's on that PSRAM chip: a console read of it gets the word at the MCU's address, nothing waits, nothing is
+  //told (MicroNut99/DraculaX_32X docs/177-178: every freeze of its v14-v25 came with such a read). To exercise it:
+  //  ARES_EDP_USB="period=3000,len=2048,at=0x1ff800,chip=0"  every `period` ms a read of `len` bytes from MCU address
+  //  `at` (chip 0 = banks 0-15, chip 1 = banks 16-31), about 1 byte a microsecond; each console read of that chip
+  //  meanwhile gets the MCU's word. "[edp usb]" lines (the first 20) and a count at the end. The real core counts such
+  //  accesses for the MCU (fpga/orfx registers 80-95, word 15) - the rule is: never read the cart's memory in a run.
+  struct EdpUsb {
+    u32 period = 0, len = 0x800, at = 0x1ff800, chip = 0, hits = 0;
+    EdpUsb() {
+      auto e = getenv("ARES_EDP_USB"); if(!e) return;
+      for(const char* p = e; p && *p; p = strchr(p, ','), p = p ? p + 1 : nullptr) {
+        const char* q = strchr(p, '='); if(!q) break;
+        u32 v = (u32)strtoul(q + 1, nullptr, 0);
+        if(!strncmp(p, "period", 6)) period = v; else if(!strncmp(p, "len", 3)) len = v;
+        else if(!strncmp(p, "at", 2)) at = v; else if(!strncmp(p, "chip", 4)) chip = v & 1;
+      }
+      fprintf(stderr, "[edp usb] a USB read of chip %u, %u bytes from 0x%07x, every %u ms\n", chip, len, at, period);
+      atexit([] { fprintf(stderr, "[edp usb] console reads that got the MCU's word: %u\n", self().hits); });
+    }
+    static auto self() -> EdpUsb& { static EdpUsb u; return u; }
+    //the MCU's word for a console read of this word (true), or not now
+    template<typename Rd> auto take(u32 word, u64 us, u32 words, Rd ram, u16& v) -> bool {
+      if(!period || (word >> 22 & 1) != chip) return false;      //(word: 23-bit word index; bit 22 = 8 MB = chip 1)
+      u64 ph = us % ((u64)period * 1000);
+      if(ph >= len) return false;
+      u32 mw = ((at + (u32)ph) >> 1) % words;
+      v = ram(mw);
+      if(++hits <= 20) fprintf(stderr, "[edp usb] t=%.3f s: a console read of word 0x%06x got the MCU's (0x%06x)\n", us / 1e6, word, mw);
+      return true;
+    }
+  };
+  EdpUsb& usb = EdpUsb::self();
+  u32 odV = 0; u64 odLines = 0;           //the model's time: the VDP's lines counted (63.6 us each, NTSC; the
+  auto nowUs() -> u64 {                   //threads' clocks are not absolute: the scheduler subtracts from them)
+    u32 v = vdp.vcounter();
+    u32 d = (v - odV) & 511; if(d > 100) d = 1;    //(the counter jumps from its bottom line to its top: one line)
+    odLines += d; odV = v;
+    return odLines * 63556 / 1000;
+  }
   struct Dx {
     bool on = false;                        //started (the read of + 0x40080)
     bool armed = false;                     //the load port's word 0xFF was 'DXON' (DraculaX docs/102): the start read may start
@@ -196,10 +272,10 @@ struct EverDrivePro : Interface {
   //  kind 2: the PC Engine CPU runs in the I/O page (below $2000) after having run above it (gotx: the last 64 PCs)
   //  kind 3: SELECT asked by the SH2 (the cores never give it: RUN + SELECT is the PC Engine's soft reset)
   //  kind 4: the backup RAM differs from the cart's (the cart's sram is uninitialised)
-  enum TrapCore : u32 { TrapDracx, TrapGotx, TrapCores };
+  enum TrapCore : u32 { TrapDracx, TrapGotx, TrapCartfx, TrapCores };
   inline static u64 trapN[TrapCores][8] = {};
   static auto coreTrap(u32 core, u32 kind, const string& what) -> void {
-    static const char* names[TrapCores] = {"dracx", "gotx"};
+    static const char* names[TrapCores] = {"dracx", "gotx", "cartfx"};
     u64 n = ++trapN[core][kind & 7];
     if(n == 1) print("[", names[core], " TRAP] ", what, "\n");
     else if((n & (n - 1)) == 0) print("[", names[core], " TRAP] (x", n, ") ", what, "\n");
@@ -208,11 +284,20 @@ struct EverDrivePro : Interface {
   auto dxTrap(u32 kind, const string& what) -> void { coreTrap(TrapDracx, kind, what); }
   static constexpr u32 GxBank = 26, GxDataBank = 16, GxScBank = 27, GxLba0 = 3590, GxSectors = 1882, GxPageSectors = 992;
 
-  auto frequency() -> u32 override { return dracx || gotx ? MasterClock : Interface::frequency(); }
+  auto frequency() -> u32 override { return shfx ? 6'293'700 : dracx || gotx ? MasterClock : Interface::frequency(); }
 
   //the cart's thread: the machine to its own time, a few hundred master clocks at a time; while it waits for a
   //sector (dxm_waiting), its time stands still and only the thread's goes on
   auto main() -> void override {
+    if(shfx) {   //a line of the arcade's frame (400 pixels at 6.2937 MHz)
+      if(!sh.on) {
+        std::vector<u8> pack(0x200000);
+        for(u32 n : range(0x100000)) { n16 w = ram[(16u << 18) + n]; pack[2 * n] = w >> 8; pack[2 * n + 1] = (u8)w; }
+        sh.start(pack);
+      }
+      sh.step();
+      return step(400);
+    }
     if(gotx) {
       if(!gx.on) return step(256);
       if(getenv("GOTX_TRACE")) { static u64 n; if(++n % 83'000 == 0) print("[gotx] machine frame ", gotm_frame(), " time ", (s64)gotm_now(), " drive next ", gotm_drive_next(), " missed ", gotm_missed(), " pad reads ", gxPadReads, " pad ", hex(gx.pad, 2L), "\n"); }
@@ -454,11 +539,118 @@ struct EverDrivePro : Interface {
     else gx.cfg[off >> 2 & 0xff] = gx.cfgHi << 16 | data;
   }
 
+  //The CD32X cart compositor (CD32X-BootCamp cartfx/; in main since v1.11, 16 Nov 2026): the configurations 'cartfx-hur',
+  //'cartfx-oj', 'cartfx-stx' - Hurrican, Jazz REV, SuperTux REV - and 'cartfx-hur8', 'cartfx-oj8', 'cartfx-stx8', the
+  //same with the PSRAM read in 8 clocks, not 5 (v2.3's PSRAM_T: counter 9, and the estimate's word time); v2.1 and
+  //v2.2 ('cartfx-<game>-v22') read in 5 and have no counter 9 (it reads 0) (the .rbf's SHA-256 above, or a
+  //mega-pro.rbf.ares naming one). krikzz's map_ssf until the key; then SH2 reads of cart
+  //0x3E0000-0x3FFFFF are the engine's, answered by its reference model (board/cartfx/cartfx.c: the C the engine was
+  //checked against in Verilator, word for word).
+  //Its time: a GO keeps the engine busy for the model's estimate of cfx_core.sv (cfx_t est) x CARTFX_SPEED percent
+  //(120 by default: the console's own cart reads slow it), and the words sent meanwhile wait in the cart's queue
+  //(1,024 words, FULL from 768), so SHOW takes effect when the cart's would. Traps ("[cartfx TRAP]"): words lost to a
+  //full queue; the 68000 writing the cart while the engine composes (it reads the PSRAM then). Its SRAM starts with a
+  //pattern, as the cart's starts with garbage. CARTFX_TRACE=1 prints each GO. Not modelled: the save state, the
+  //engine's accesses done again (counters 5 and 6 stay 0). A green run here is never a console pass.
+  MDPlus mdp;   //(the EverDrive's MD+: mdp.hpp)
+  bool cfxOn = false;
+  cfx_t cfx = {};
+  std::vector<uint16_t> cfxSram;
+  u16 cfxQ[1024] = {};           //the cart's queue while the engine is busy
+  u32 cfxQr = 0, cfxQn = 0;
+  u64 cfxBusy = 0;               //the engine is busy until this time (cfxNow(): nanoseconds)
+  u64 cfxLost = 0;
+  bool cfxSaid = false;
+  auto cfxTrap(u32 kind, const string& what) -> void { coreTrap(TrapCartfx, kind, what); }
+  auto cfxNow() -> u64 {   //nanoseconds since power-on
+    u64 c = cpu.active() ? cpu.clock() : m32x.shm.active() ? m32x.shm.clock() : m32x.shs.active() ? m32x.shs.clock() : cpu.clock();
+    return c / Scheduler::NanoUnits + scheduler.reducedNs();
+  }
+  static auto cfxPsram(void* ctx, uint32_t a) -> uint8_t {   //the engine's PSRAM: the cart's 16 MB, byte address
+    auto& self = *(EverDrivePro*)ctx;
+    n16 w = self.ram[(a & 0xffffff) >> 1];
+    return a & 1 ? (u8)w.byte(0) : (u8)w.byte(1);
+  }
+  static auto cfxPercent() -> u64 {
+    static u64 p = [] { auto e = getenv("CARTFX_SPEED"); return e && atoi(e) > 0 ? (u64)atoi(e) : (u64)120; }();
+    return p;
+  }
+  auto cfxReset() -> void {
+    u16 key1 = rbfModel.beginsWith("cartfx-oj") ? CFX_KEY1_OJ : rbfModel.beginsWith("cartfx-stx") ? CFX_KEY1_STX : CFX_KEY1_HUR;
+    u8 id = rbfModel.beginsWith("cartfx-oj") ? CFX_ID_OJ : rbfModel.beginsWith("cartfx-stx") ? CFX_ID_STX : CFX_ID_HUR;
+    cfx.psram = &EverDrivePro::cfxPsram; cfx.sram = cfxSram.data(); cfx.ctx = this;
+    cfx.psram_t = rbfModel.endsWith("8") ? 8 : 5;   //(kept by cfx_reset)
+    cfx_reset(&cfx, key1, id);
+    cfxQr = cfxQn = 0; cfxBusy = 0; cfxLost = 0; cfxSaid = false;
+  }
+  //a word into the engine, at the time it takes it: a GO keeps it busy for its estimate from then
+  auto cfxFeed(u16 w, u64 start) -> void {
+    u16 frames = cfx.cnt[1];
+    uint16_t v;
+    cfx_read(&cfx, CFX_CMD_BASE + 2u * w, &v);
+    if(cfx.cnt[1] != frames) {
+      u64 clocks = (u64)cfx.est * cfxPercent() / 100;
+      cfx.cnt[4] = (u16)min<u64>(clocks / 64, 0xffff);
+      cfxBusy = start + clocks * 20;   //(50 MHz: 20 ns a clock)
+      if(getenv("CARTFX_TRACE")) print("[cartfx] GO ", cfx.cnt[1], ": ", cfx.cnt[2], " cells, ", cfx.cnt[3], " sprites, busy ",
+        (u32)(clocks / 50), " us from ", start / 1000, " us (now ", cfxNow() / 1000, ")\n");
+    }
+  }
+  //the words the queue holds go in once the engine is free, each when the one before it is done
+  auto cfxDrain(u64 now) -> void {
+    while(cfxQn && cfxBusy <= now && cfx.on) {
+      u16 w = cfxQ[cfxQr]; cfxQr = (cfxQr + 1) & 1023; cfxQn--;
+      cfxFeed(w, cfxBusy);
+    }
+    if(!cfx.on) cfxQn = 0;
+  }
+  //an SH2 read of cart 0x3E0000-0x3FFFFF: true when the engine answers it
+  auto cfxRead(u32 a, n16& value) -> bool {
+    a &= 0x3ffffe;
+    uint16_t v;
+    if(!cfx.on) {   //off: the mapper answers; the engine watches for its key
+      if(!cfx_read(&cfx, a, &v)) return false;
+      cfxQr = cfxQn = 0; cfxBusy = 0;
+      if(!cfxSaid) { cfxSaid = true; print("[EverDrive PRO] cartfx: the key - the engine is on (ID ", hex(cfx.id, 2L), ")\n"); }
+      value = v; return true;
+    }
+    u64 now = cfxNow();
+    cfxDrain(now);
+    if(!cfx.on) return false;
+    if(a < CFX_CMD_BASE) { cfx_read(&cfx, a, &v); value = v; return true; }   //the shown picture
+    u16 w = (a - CFX_CMD_BASE) >> 1;
+    if(w >= 0x2000) {
+      if(!cfxQn && cfxBusy <= now) cfxFeed(w, now);
+      else if(cfxQn == 1024) { cfx.cnt[7] = (u16)++cfxLost; cfxTrap(0, {"a word lost: the cart's queue was full (1,024 words) - wait while the status says FULL (bit 1)"}); }
+      else { cfxQ[(cfxQr + cfxQn) & 1023] = w; cfxQn++; }
+      if(!cfx.on) { print("[EverDrive PRO] cartfx: OFF - the mapper's again\n"); cfxSaid = false; value = (u16)(cfx.id << 8); return true; }
+    }
+    if(w >= 1 && w < 16) {
+      cfx.cnt[8] = CFX_KEY2; cfx.cnt[9] = rbfModel.endsWith("-v22") ? 0 : (u16)cfx.psram_t;
+      value = cfx.cnt[w]; return true;
+    }
+    v = (uint16_t)(cfx.id << 8 | (cfx.shown ? CFX_ST_SHOWN : 0) | (cfx.err ? CFX_ST_ERR : 0));
+    if(cfxQn || cfxBusy > now) v |= CFX_ST_BUSY;
+    if(getenv("CARTFX_TRACE") && (v & CFX_ST_BUSY) && cfxBusy > now + 100'000'000) print("[cartfx] busy for more than 100 ms\n");
+    if(cfxQn >= 768) v |= CFX_ST_FULL;
+    value = v;
+    return true;
+  }
+
   auto load() -> void override {
     identifyRbf();
+    cfxOn = rbfModel.beginsWith("cartfx-");
+    if(cfxOn) {
+      cfxSram.resize(0x40000);
+      for(u32 n : range(0x40000)) cfxSram[n] = (u16)(n * 0x9e37 + 0x5a5a);
+      cfxReset();
+    }
     dracx = rbfModel == "dracx";
     rrfx = rbfModel == "rrfx";
+    orfx = rbfModel == "orfx";
+    ordbg = rbfModel == "ordbg" || orfx;
     gotx = rbfModel == "gotx";
+    shfx = rbfModel == "shfx";
     ram.allocate(16_MiB >> 1, 0xffff);
     //the EverDrive's RAM is not blank: it keeps whatever was there (other games, the menu).  A fixed
     //pattern instead of 0xffff, so a program that reads memory it never wrote shows it at once (an AND
@@ -475,6 +667,7 @@ struct EverDrivePro : Interface {
       }
     }
 
+    mdp.load(cartridge->node, pak->attribute("mdpCue"));   //(a .cue beside the game: the EverDrive's OS turns MD+ on)
     program.clear();
     if(auto fp = pak->read("program.rom")) {
       program.resize(min((u32)fp->size(), (u32)16_MiB));
@@ -527,10 +720,26 @@ struct EverDrivePro : Interface {
   }
 
   auto read(n1 upper, n1 lower, n24 address, n16 data) -> n16 override {
+    if(mdp.on) { n16 v; if(mdp.read((u32)(n22)address & ~1u, v)) return v; }   //(MD+ answers before the mapper)
     u32 word = offset(address) >> 1;
     if(rrfx) {
       u32 local = (n22)address; u16 v;
       if(rfx.read(local, v, rrNowUs(), m32x.stats.fbRead + m32x.stats.fbWrite + m32x.stats.sdramRead + m32x.stats.sdramWrite, [&](u32 a) -> u16 { return (u16)ram[a >> 1]; })) return v;
+    }
+    if(shfx) { u16 v; if(sh.read((u32)(n22)address & ~1u, v)) return v; }
+    if(orfx) {
+      u32 local = (n22)address; u16 v;
+      if(fx.read(local, v, nowUs(), [&](u32 a) -> u16 { return (u16)ram[a >> 1]; })) return v;
+      if(fx.on && bank[local >> 19] >= 16 && bank[local >> 19] != 31 && fx.f)   //(the second PSRAM: the core's, while it is on;
+                                                                            // bank 31 is the battery RAM, map_ssf's mem_ce 2)
+        fx.t.trap(OrFxTraps::ROM1_READ, fx.f->frames, nowUs(), "cart 0x%06x is bank %u", local, (u32)bank[local >> 19]);
+    }
+    if(ordbg) {
+      u32 local = (n22)address; u64 us = nowUs();
+      if(local >> 16 == 0x3e) {
+        uint8_t b8[8]; for(u32 n : range(8)) b8[n] = bank[n];
+        uint16_t v; if(od.read(local & 0xffff, v, b8, writeEnable, us)) return v;
+      } else od.access(offset(address), false, 0, local >> 19, us);
     }
     if(gotx) {
       u32 off = (word & 0x3ffff) << 1; n16 v;
@@ -551,6 +760,11 @@ struct EverDrivePro : Interface {
         return (n16)(0xdead ^ word);
       }
     }
+    if(cfxOn && !cpu.active() && (u32)(n22)address >= 0x3e0000) {   //(fpga-cartfx: the compositor's window, once keyed)
+      n16 v;
+      if(cfxRead((u32)(n22)address, v)) return v;
+    }
+    if(usb.period) { u16 v; if(usb.take(word, nowUs(), ram.size(), [&](u32 i) -> u16 { return (u16)ram[i]; }, v)) return v; }
     if(!cpu.active()) {  //an SH2 (the 68000 reads through Bus / the 32X wrapper on its own thread)
       u64 now = m32x.shm.active() ? m32x.shm.clock() : m32x.shs.clock();
       sh2Word = word;
@@ -563,7 +777,22 @@ struct EverDrivePro : Interface {
     return ram[word];
   }
 
+  auto writeBus(n1 upper, n1 lower, n24 address, n16 data) -> void override {
+    if(upper && lower) mdp.write((u32)(n22)address & ~1u, data);   //(mdp.sv takes a word write)
+  }
+
+  auto vblank(bool line) -> void override {
+    if(line) mdp.frame(Region::PAL() ? 49.701 : 59.923);
+  }
+
+  auto unload() -> void override {
+    mdp.unload(cartridge->node);
+  }
+
   auto write(n1 upper, n1 lower, n24 address, n16 data) -> void override {
+    if(mdp.on && upper && lower) mdp.write((u32)(n22)address & ~1u, data);
+    if(shfx && sh.write((u32)(n22)address & ~1u, upper, lower, data)) return;
+    if(ordbg && ((u32)(n22)address >> 16) != 0x3e) od.access(offset(address), true, data, (u32)(n22)address >> 19, nowUs());
     if(gotx && offset(address) >> 19 == GxBank) gxWrite((offset(address) & 0x7ffff), upper, lower, data);   //(map_got takes any write there, docs/36)
     if(gotx && gx.on && offset(address) >> 19 >= 16 && offset(address) >> 19 <= 30 && offset(address) >> 19 != GxBank) {
       gxTrap(1, {"the console wrote PSRAM chip 1 (bank ", offset(address) >> 19, ") after the start: on the cart the engine owns it - write lost"});
@@ -575,6 +804,12 @@ struct EverDrivePro : Interface {
         dxTrap(1, {"the console wrote PSRAM chip 1 (bank ", b, ") after the start: on the cart the engine owns it - write lost"});
         return;
       }
+    }
+    if(cfxOn && cfx.on && cpu.active()) {   //(fpga-cartfx: the engine reads the PSRAM while it composes)
+      u64 now = cfxNow();
+      cfxDrain(now);
+      if(cfxQn || cfxBusy > now)
+        cfxTrap(1, {"the 68000 wrote the cart (bank ", offset(address) >> 19, ") while the engine composes - it reads the PSRAM then: no GO before a load ends"});
     }
     if(!writeEnable || writeProtect) return;
     u32 word = offset(address) >> 1;
@@ -610,6 +845,7 @@ struct EverDrivePro : Interface {
   auto writeIO(n1 upper, n1 lower, n24 address, n16 data) -> void override {
     if(address < 0xa130f0 || address > 0xa130ff) return;
     u32 n = address >> 1 & 7;
+    if(ordbg) od.regWrite(n, data);
     if(n == 0) {
       if(!data.bit(15)) return;  //P must be set
       mode32x     = data.bit(14);
@@ -653,7 +889,11 @@ struct EverDrivePro : Interface {
   }
 
   auto power(bool reset) -> void override {
+    mdp.power();
+    if(cfxOn) cfxReset();   //(fpga-cartfx: off until the key)
     dx = {};   //(dracx: the engine at its reset until the start read)
+    od.reset(reset);   //(ordbg: off until its key; the resets counted)
+    fx.reset(reset);   //(orfx: off until its key)
     gx = {};
     rfx.reset(reset);   //(rrfx: off until its key)   //(gotx: the same; off at the console's reset too, docs/36)
     for(u32 n : range(8)) bank[n] = n;
