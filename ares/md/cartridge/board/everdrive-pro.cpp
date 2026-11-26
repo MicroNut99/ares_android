@@ -151,7 +151,7 @@ struct EverDrivePro : Interface {
   u32 rrV = 0; u64 rrLines = 0;             //the model's time: the VDP's lines counted (63.6 us each, NTSC)
   auto rrNowUs() -> u64 {
     u32 v = vdp.vcounter();
-    u32 d = (v - rrV) & 511; if(d > 100) d = 1;
+    u32 d = v >= rrV ? v - rrV : v + vdp.frameHeight() - rrV;   //(until 13 Nov a gap over 100 lines counted as one: the core looked slow after every wait for the refresh)
     rrLines += d; rrV = v;
     return rrLines * 63556 / 1000;
   }
@@ -530,7 +530,7 @@ struct EverDrivePro : Interface {
     u32 word = offset(address) >> 1;
     if(rrfx) {
       u32 local = (n22)address; u16 v;
-      if(rfx.read(local, v, rrNowUs(), [&](u32 a) -> u16 { return (u16)ram[a >> 1]; })) return v;
+      if(rfx.read(local, v, rrNowUs(), m32x.stats.fbRead + m32x.stats.fbWrite + m32x.stats.sdramRead + m32x.stats.sdramWrite, [&](u32 a) -> u16 { return (u16)ram[a >> 1]; })) return v;
     }
     if(gotx) {
       u32 off = (word & 0x3ffff) << 1; n16 v;

@@ -26,17 +26,26 @@ extern "C" {
 #define RRFX_SYNC        0x3D3C00   /* a read here: a new unit */
 #define RRFX_PIC_BASE    0x3C0000   /* the picture shown: run-length words, lines one after the other */
 #define RRFX_PIC_LT      0x3D2400   /* words 0-175: each line's first word (from PIC_BASE, in words); 224: the words
-                                       in all; 225: flags - bit 0 run-length, bit 1 it did not fit (not to be shown) */
+                                       in all; 225: flags - bit 0 run-length, bit 1 it did not fit (not to be shown);
+                                       226: the sum of all the picture's words (16 bits; 225 bit 2 says they are there); 256-431 (0x3D2600 on): each
+                                       line's words summed (Road Rash docs/22: the console checks what it copied) */
 #define RRFX_RLE_MAX     28160      /* the picture's room, in words (320 x 176 / 2) */
 #define RRFX_STATUS      0x3D3000   /* words: 0 'RR', 1 'FX', 2 status, 3 frames drawn, 4 the last frame's time
-                                       (20 us units), 7 CHECKs done, 11 words read twice, 12 wrong units, 13 words taken */
+                                       (20 us units), 6 the watchdog's bites (bits 0-3; bits 4-7 the MCU's accesses of the memories while on, docs/26), 7 CHECKs done, 11 words read twice, 12 wrong units, 13 words taken;
+                                       (docs/26) 16 lines found wrong when read back, 17 still wrong after seven makes,
+                                       18 lines made again, 19-21 the last: its y, its sum read back, as made, 22 SRAM
+                                       accesses done again for the console's reads, 23 0x5226 (this core has 16-22 and SHOW bit 1);
+                                       32-63 the ring of the last 8 wrong words (line, place, as read, as made), 64-79 the
+                                       bits that differed (bit 0-15), 80 the ring's entries, 81 lines with no word different,
+                                       82 words different, 83 the ring's next place (docs/26) */
 #define RRFX_KEY0        0x3D3E00   /* the key: reads of KEY0 + 2k, k = 0x52, 0x46, 0x58 ('R' 'F' 'X') in that order */
 
 /* ---- the command stream (16-bit words; as orfx V6) ---------------------------------------------------------- */
 #define RRFX_OP_SELECT   0x1000     /* 0x100m: the next word is the address in memory m */
 #define RRFX_OP_DATA     0x2000     /* 0x2nnn: the next nnn words are data for the selected memory */
 #define RRFX_OP_GO       0x3000     /* 0x300b: draw the frame into picture buffer b (only after a right CHECK) */
-#define RRFX_OP_SHOW     0x4000     /* 0x400b: the console reads picture buffer b from now on (first after a SYNC) */
+#define RRFX_OP_SHOW     0x4000     /* 0x400b: the console reads picture buffer b from now on (first after a SYNC);
+                                       0x400b | 2 (docs/26): the frame as drawn instead, two pixels a word, 160 words a line */
 #define RRFX_OP_CHECK    0x6000     /* the next two words: the sum, then the count, of the unit's SELECT / DATA words */
 #define RRFX_OP_NOP      0x0000
 #define RRFX_PEND        256        /* a unit's writes at most: they wait for its right CHECK */
@@ -60,7 +69,12 @@ enum {                                          /* RRFX_M_REG: the frame (16-bit
     RRFX_R_COL_GRASS,                           /* level ground << 8 | far ground under the horizon picture */
     RRFX_R_COL_SIDE,                            /* shoulder << 8 | guard rail */
     RRFX_R_THINGS,                              /* how many of RRFX_M_THING are used */
-    RRFX_R_MODE,                                /* bit 0: the core's SRAM accesses back to back (faster; the picture is the same) */
+    RRFX_R_MODE,                                /* bit 0: the core's SRAM accesses back to back (faster; the picture is the same);
+                                                   bit 1: tunnels as the original's, bit 2: fog, bit 3: the split roads (Road Rash docs/23),
+                                                   bit 4: the buildings' pictures (docs/25), bit 5: the run-length words read
+                                                   back in the core, a wrong line made again (docs/26), bit 6: the SRAM's
+                                                   pins the console's while the core is quiet (docs/26 §10) */
+    RRFX_R_MAT_H, RRFX_R_MAT_L,                 /* MAT.BIN (docs/22): + 36, the lines painted on the eight lane materials */
     RRFX_R_COUNT = 32
 };
 /* RRFX_M_THING: what stands on the road (riders, vehicles), far to near, 8 words each:
@@ -72,6 +86,7 @@ enum {                                          /* RRFX_M_REG: the frame (16-bit
 enum { RRFX_W = 320, RRFX_H = 176, RRFX_SLICES = 33, RRFX_HORIZON = 80, RRFX_FAR = 14,
        RRFX_HZ_W = 360, RRFX_HZ_ROW0 = 10, RRFX_HZ_ROWS = 92 };
 /* status (word 2): bit 0 busy, bit 2 the key taken, bit 3 run-length pictures, bit 4 the buffer shown, bit 5 the SRAM's fast way,
+   bit 6 the frame as drawn shown (docs/26), bit 7 the SRAM's pins the console's while the core is quiet (register 25 bit 6, docs/26 §10),
    bit 9 the unit since the last SYNC failed, bit 10 it had a gap */
 
 typedef struct {
@@ -79,8 +94,9 @@ typedef struct {
     const uint8_t *mem;                         /* the cart's memory (16 MB, as the EverDrive holds it) */
     uint8_t  raw[RRFX_W * RRFX_H];              /* the frame as drawn: a palette number a pixel */
     uint8_t  pic[2][RRFX_RLE_MAX * 2];          /* as the console reads it: run-length words, big-endian */
-    uint16_t lt[2][256];                        /* RRFX_PIC_LT */
+    uint16_t lt[2][512];                        /* RRFX_PIC_LT */
     int frames, shown, drawn;                   /* frames drawn; the buffer shown; the buffer the last frame went into */
+    int raw_shown;                              /* (docs/26) the console reads the frame as drawn (SHOW bit 1) */
     /* the stream decoder (orfx V6) */
     int sel_m, data_left;
     int chk_pend, chk_sok, bad, gap, poison, fresh, go_ok;
