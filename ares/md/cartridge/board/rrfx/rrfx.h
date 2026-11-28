@@ -73,7 +73,9 @@ enum {                                          /* RRFX_M_REG: the frame (16-bit
                                                    bit 1: tunnels as the original's, bit 2: fog, bit 3: the split roads (Road Rash docs/23),
                                                    bit 4: the buildings' pictures (docs/25), bit 5: the run-length words read
                                                    back in the core, a wrong line made again (docs/26), bit 6: the SRAM's
-                                                   pins the console's while the core is quiet (docs/26 §10) */
+                                                   pins the console's while the core is quiet (docs/26 §10), bit 7: each
+                                                   line's check at 256 + y in place of its sum (docs/33: the console
+                                                   leaves a line it has; 225 bit 4 says so) */
     RRFX_R_MAT_H, RRFX_R_MAT_L,                 /* MAT.BIN (docs/22): + 36, the lines painted on the eight lane materials */
     RRFX_R_COUNT = 32
 };

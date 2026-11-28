@@ -624,7 +624,7 @@ void rrfx_draw(rrfx_t *f, int buf)
     for (int y = 0; y < H; y++)
     {
         const uint8_t *l = f->raw + y * W;
-        uint16_t sum = 0;
+        uint16_t sum = 0, f2 = 0;                               /* (f2: the running sums summed, as Fletcher's - Road Rash docs/33) */
         f->lt[buf][y] = (uint16_t)words;
         for (int x = 0; x < W; )
         {
@@ -634,16 +634,21 @@ void rrfx_draw(rrfx_t *f, int buf)
             {
                 f->pic[buf][2 * words] = (uint8_t)(e - x - 1); f->pic[buf][2 * words + 1] = l[x]; words++;
                 sum = (uint16_t)(sum + ((e - x - 1) << 8 | l[x]));
+                f2 = (uint16_t)(f2 + sum);
             }
             else ovf = 1;
             x = e;
         }
-        f->lt[buf][256 + y] = sum;                              /* (docs/22: the line's words summed) */
+        /* (docs/22: the line's words summed; Road Rash docs/33, register 25 bit 7: the line's check instead - the sum XOR the
+           running sums' sum with its bytes swapped, as the read-back's (rtl o_s1f / o_s2f): a word moved within the line
+           changes it, so the console can leave a line it already has) */
+        f->lt[buf][256 + y] = (f->reg[RRFX_R_MODE] >> 7 & 1) ? (uint16_t)(sum ^ (uint16_t)(f2 << 8 | f2 >> 8)) : sum;
         all = (uint16_t)(all + sum);
     }
     f->lt[buf][224] = (uint16_t)words;
-    f->lt[buf][225] = (uint16_t)(1 | ovf << 1 | 4 | (f->reg[RRFX_R_MODE] >> 5 & 1) << 3);   /* (bit 2: the sums are there, docs/22;
-                                                                   bit 3: the core read its words back, register 25 bit 5, docs/26) */
+    f->lt[buf][225] = (uint16_t)(1 | ovf << 1 | 4 | (f->reg[RRFX_R_MODE] >> 5 & 1) << 3 | (f->reg[RRFX_R_MODE] >> 7 & 1) << 4);   /* (bit 2: the sums are there, docs/22;
+                                                                   bit 3: the core read its words back, register 25 bit 5, docs/26;
+                                                                   bit 4: 256-431 are the lines' checks, register 25 bit 7, docs/33) */
     f->lt[buf][226] = all;
     f->n.rle_words = words;
     f->drawn = buf;
