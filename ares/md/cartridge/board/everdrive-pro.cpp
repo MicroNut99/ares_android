@@ -240,8 +240,15 @@ struct EverDrivePro : Interface {
   auto main() -> void override {
     if(mxOn) {
       if(!mx.on || mx.hold) return step(256);   //(held: no ticks, its time does not pile up)
-      mxRunFrame();
-      return step(MxFrame);
+      if(mxSlice == 0) mxRunFrame();
+      {   //(the frame's sound-port writes enter the log over the frame, 1/16 a slice - as the 65816 makes them - not at
+          // once: a frame of a bank's upload is ~840 writes, more than the core's 512; the 32X has to keep up as on the console)
+        u32 n = (u32)((mxQ.size() * (mxSlice + 1)) / 16) - mxQd;
+        for(u32 k : range(n)) { mxLog[mxLogWp] = mxQ[mxQd + k]; mxLogWp = (mxLogWp + 1) & 511; }
+        mxQd += n;
+      }
+      mxSlice = (mxSlice + 1) & 15;
+      return step(MxFrame / 16);
     }
     if(gotx) {
       if(!gx.on) return step(256);
@@ -599,7 +606,7 @@ struct EverDrivePro : Interface {
   bool mxFit8 = false;
   bool mxSt2 = false, mxCoarse = false;
   bool mxFit9 = false;                      //(fit 9, docs/11: the picture as runs too, at + 0xE400; their count at + 0xE202)                      //(fit 8, docs/08: register word 7 the song word; the sound log filled)
-  u16 mxMus = 0, mxLog[512] = {}; u32 mxLogWp = 0;                      //(fit 7, docs/07: 8 bits a pixel, its palette at + 0xE000, the count at + 0xE200)
+  u16 mxMus = 0, mxLog[512] = {}; u32 mxLogWp = 0; std::vector<u16> mxQ; u32 mxQd = 0, mxSlice = 0;                      //(fit 7, docs/07: 8 bits a pixel, its palette at + 0xE000, the count at + 0xE200)
   struct Mx {
     bool armed = false, on = false; u16 cfgHi = 0;
     u16 pad = 0;
@@ -662,7 +669,9 @@ struct EverDrivePro : Interface {
       u16 h[2];
       if(fread(h, 2, 2, mx.from) != 2) { print("[EverDrive PRO] mmx: the SNES process stopped\n"); mx.dead = true; return; }
       mxMus = h[0];
-      for(u32 k : range(h[1])) { u16 e; if(fread(&e, 2, 1, mx.from) != 1) break; mxLog[mxLogWp] = (e & 0x0fff) | ((mx.frames & 15) << 12); mxLogWp = (mxLogWp + 1) & 511; }
+      for(u32 k = mxQd; k < mxQ.size(); k++) { mxLog[mxLogWp] = mxQ[k]; mxLogWp = (mxLogWp + 1) & 511; }   //(the last frame's rest)
+      mxQ.clear(); mxQd = 0;
+      for(u32 k : range(h[1])) { u16 e; if(fread(&e, 2, 1, mx.from) != 1) break; mxQ.push_back((e & 0x0fff) | ((mx.frames & 15) << 12)); }
     }
     if(mxFit7) {   //(the engine's numbering: colours 1-255 in the order met, line by line; 0 the border; past 255: 255)
       static u16 tmp[57344]; ::memcpy(tmp, d, sizeof tmp);
@@ -713,7 +722,7 @@ struct EverDrivePro : Interface {
     if(mxFit6 && off >= 0x40200 && off < 0x40300) {   //(fit 6) run / hold / reset
       dxSync();
       if(mx.on && mxSt2 && (off >> 1 & 7) >= 4) { if((off >> 1 & 7) == 4) mxCoarse = true; if((off >> 1 & 7) == 5) mxCoarse = false; return false; }
-      if(mx.on) { u32 k = off >> 1 & 3; if(k == 0) mx.hold = false; if(k == 1) mx.hold = true; if(k == 2) { mx.reset = true; mx.frames = 0; mx.frontFrame = 0; mx.front = 3; mxMus = 0; mxLogWp = 0; } }   //(the engine's counters at once, as its run going low)
+      if(mx.on) { u32 k = off >> 1 & 3; if(k == 0) mx.hold = false; if(k == 1) mx.hold = true; if(k == 2) { mx.reset = true; mx.frames = 0; mx.frontFrame = 0; mx.front = 3; mxMus = 0; mxLogWp = 0; mxQ.clear(); mxQd = 0; } }   //(the engine's counters at once, as its run going low)
       return false;
     }
     if(mxFit6 && off >= 0x44000 && off < 0x48000) { mx.pokeA = off >> 1 & 0x1fff; return false; }
