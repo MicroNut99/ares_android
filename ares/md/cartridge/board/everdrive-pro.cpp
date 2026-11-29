@@ -139,6 +139,7 @@ struct EverDrivePro : Interface {
     {"13f1103661d46b2329393db2799290ea2703a9abea767f7960b10ae33a10e063", "Mega Man X CD32X fit 8", "mmx8"},
     //fit 9 (MegaManX_CD32X docs/11, 23 Nov 2026): + each picture as runs for the 32X VDP's mode 3 (rbf md5 875d31d1)
     {"bb5db4e23b22e6bafc4d27c6cf2e04e00587dc0453b892c5e0bfb1317e08cd4c", "Mega Man X CD32X fit 9", "mmx9"},
+    {"61592cad688d8d1b5cbe7a3a7c94228c5c666c4247c84919f56db94df760ca2a", "Super Turrican 2 32X MD+FX st2fit2 (fit 11)", "st2"},
   };
   static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "cartfx-hur", "cartfx-oj", "cartfx-stx",
                                                "cartfx-hur8", "cartfx-oj8", "cartfx-stx8",
