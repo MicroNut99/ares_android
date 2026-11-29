@@ -151,6 +151,14 @@ auto M32X::loadTiming() -> void {
     "cart=7.6,cart2=8.3,cfill=1.8,sdr=9.7,sdr2=0,sdw=0.5,fill=10.3,"
     "fbr=6.7,fbw=0.5,fifo=4,drain=5,io=2.5,iow=1.9,vdpr=6.6,vfill=1,vfillw=3.06,"
     "cont=3,cgap=4,cmul=0.5,arb=2.4,hcart=6,hsdr=9.7,hwr=1.5,div=39";
+  //"everdrive" (29 Nov 2026): the console list with the probe's own shared-bus turns (cont=2) in place of the fit to
+  //Hurrican (cont=3).  Checked against the owner's console videos of Super Turrican 2 32X MD+FX on the Mega EverDrive
+  //PRO (its docs/09, docs/10): a whole 8-bit picture copied in 23 ms on the console - 22.6 here, 17.6 with cont=3;
+  //the runs of stage 1-2's start in 18-19 ms - 18.9 here.  In both the slave SH2 read uncached SDRAM in a tight loop.
+  if(!strcmp(env, "everdrive")) env = "fetch=1,cpu=1,mulp=2,lalt=1,"
+    "cart=7.6,cart2=8.3,cfill=1.8,sdr=9.7,sdr2=0,sdw=0.5,fill=10.3,"
+    "fbr=6.7,fbw=0.5,fifo=4,drain=5,io=2.5,iow=1.9,vdpr=6.6,vfill=1,vfillw=3.06,"
+    "cont=2,arb=2.4,hcart=6,hsdr=9.7,hwr=1.5,div=39";
   for(const char* p = env; *p;) {
     char key[16] = {};
     u32 n = 0;
