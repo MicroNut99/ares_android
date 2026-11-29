@@ -7,6 +7,10 @@ auto M32X::readExternal(n1 upper, n1 lower, n24 address, n16 data) -> n16 {
     return vectors[address >> 1];
   }
 
+  if(address >= 0x800000 && address <= 0x83ffff) {  // gotx (GoT docs/122): nothing answers here - on the console the 68000 waits for DTACK for good
+    static u32 n; if(n++ < 4) fprintf(stderr, "[32X TRAP] the 68000 %s 0x%06x: no DTACK on the console (it stops there)\n", "reads", (u32)address);
+  }
+
   if(address >= 0x840000 && address <= 0x87ffff) {
     if(vdp.framebufferAccess) return data;
     if(vdp.framebufferEngaged()) { debug(unusual, "[32X FB] 68k read while FEN==1"); return data; } // wait instead?
@@ -32,6 +36,10 @@ auto M32X::readExternal(n1 upper, n1 lower, n24 address, n16 data) -> n16 {
 
 auto M32X::writeExternal(n1 upper, n1 lower, n24 address, n16 data) -> void {
   if(!Mega32X() || !io.adapterEnable) return;
+
+  if(address >= 0x800000 && address <= 0x83ffff) {  // gotx (GoT docs/122)
+    static u32 n; if(n++ < 4) fprintf(stderr, "[32X TRAP] the 68000 writes 0x%06x: no DTACK on the console (it stops there)\n", (u32)address);
+  }
 
   if(address >= 0x000000 && address <= 0x0000ff) {
     if(address == 0x70 && upper) io.vectorLevel4.byte(3) = data.byte(1);
