@@ -143,7 +143,7 @@ struct EverDrivePro : Interface {
   };
   static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "cartfx-hur", "cartfx-oj", "cartfx-stx",
                                                "cartfx-hur8", "cartfx-oj8", "cartfx-stx8",
-                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2"};    //the models this board has (more as cores are added)
+                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3"};    //the models this board has (more as cores are added)
 
   auto identifyRbf() -> void {
     rbfModel = "";
@@ -605,6 +605,8 @@ struct EverDrivePro : Interface {
   bool mxFit7 = false;
   bool mxFit8 = false;
   bool mxSt2 = false, mxCoarse = false;
+  u16 mxSumHi[3][224] = {};
+  bool mxSt3 = false, mxKeep = false, mxFresh = true, mxKovf = false; u32 mxGen = 0, mxKn = 1; std::vector<u16> mxKnum = std::vector<u16>(32768, 0); u16 mxKpal[256] = {};
   bool mxFit9 = false;                      //(fit 9, docs/11: the picture as runs too, at + 0xE400; their count at + 0xE202)                      //(fit 8, docs/08: register word 7 the song word; the sound log filled)
   u16 mxMus = 0, mxLog[512] = {}; u32 mxLogWp = 0; std::vector<u16> mxQ; u32 mxQd = 0, mxSlice = 0;                      //(fit 7, docs/07: 8 bits a pixel, its palette at + 0xE000, the count at + 0xE200)
   struct Mx {
@@ -659,7 +661,7 @@ struct EverDrivePro : Interface {
     if(mx.reset) { mx.frames = 0; mx.frontFrame = 0; mx.front = 3; }   //(the engine's counters start again, as its run going low)
     u8 p[4] = {(u8)mx.pad, (u8)(mx.pad >> 8), (u8)(mx.reset ? 1 : 0), (u8)(mx.pokes.size() / 4)};
     mx.reset = false;
-    u16* d = mxPic.data() + mx.wbuf * 57344;
+    u16* d = mxPic.data() + mx.wbuf * 57344; bool dropped = false;
     bool ok = fwrite(p, 1, 4, mx.to) == 4 && (mx.pokes.empty() || fwrite(mx.pokes.data(), 1, mx.pokes.size(), mx.to) == mx.pokes.size());
     mx.pokes.clear();
     if(!ok || fflush(mx.to) || fread(d, 2, 57344, mx.from) != 57344) {
@@ -674,15 +676,25 @@ struct EverDrivePro : Interface {
       for(u32 k : range(h[1])) { u16 e; if(fread(&e, 2, 1, mx.from) != 1) break; mxQ.push_back((e & 0x0fff) | ((mx.frames & 15) << 12)); }
     }
     if(mxFit7) {   //(the engine's numbering: colours 1-255 in the order met, line by line; 0 the border; past 255: 255)
-      static u16 tmp[57344]; ::memcpy(tmp, d, sizeof tmp);
-      std::vector<u16> num(32768, 0); u32 n = 1; bool ovf = false;
+      static u16 tmp[57344]; ::memcpy(tmp, d, sizeof tmp); static u32 sums[224];
+      //(fit 12: the table lives on - mxKnum, mxKn, mxKovf - and is started again at a picture's end unless kept and not full)
+      std::vector<u16>& num = mxKnum; u32& n = mxKn; bool& ovf = mxKovf;
       ::memset(d, 0, 57344 * 2);
-      for(u32 i : range(57344)) {
-        u16 c = tmp[i] & (mxCoarse ? 0x7bde : 0x7fff); u16 k = num[c];
-        if(!k) { if(n <= 255 && !ovf) { k = n; num[c] = k; d[0x7000 + n] = c; if(++n == 256) ovf = true; } else k = 255; }
-        d[i >> 1] |= i & 1 ? k : k << 8;
+      for(u32 y : range(224)) {
+        u32 hs = 0;
+        for(u32 x : range(256)) {
+          u32 i = y * 256 + x;
+          u16 c = tmp[i] & (mxCoarse ? 0x7bde : 0x7fff); u16 k = num[c];
+          if(!k) { if(n <= 255 && !ovf) { k = n; num[c] = k; mxKpal[n] = c; if(++n == 256) ovf = true; } else k = 255; }
+          d[i >> 1] |= i & 1 ? k : k << 8;
+          hs = (hs << 1 | hs >> 31) + c;
+        }
+        if(mxSt3) { sums[y] = hs; }
       }
-      d[0x7100] = (ovf ? 0x100 : 0) | (n & 0xff);
+      for(u32 k = 1; k < n; k++) d[0x7000 + k] = mxKpal[k];   //(the whole palette with each picture)
+      d[0x7100] = (mxSt3 ? (mxGen & 127) << 9 : 0) | (ovf ? 0x100 : 0) | (n & 0xff);
+      dropped = mxSt3 && mxKeep && ovf && !mxFresh;
+      if(!mxKeep || ovf || !mxSt3) { std::fill(num.begin(), num.end(), 0); n = 1; ovf = false; mxGen++; mxFresh = true; } else mxFresh = false;
       if(mxFit9) {   //(the engine's runs: line y's table entry 0x100 + the words before it; 32 border pixels, its runs of at most
                      // 256, 32 border pixels; past 0x6D00 words the count's bit 15 and no more words)
         u32 rw = 0; bool rov = false;
@@ -700,12 +712,20 @@ struct EverDrivePro : Interface {
         }
         d[0x7101] = (rov ? 0x8000 : 0) | rw;
       }
+      if(mxSt3) for(u32 y : range(224)) { d[0x7102 + y] = (u16)sums[y]; mxSumHi[mx.wbuf][y] = (u16)(sums[y] >> 16); }   //(the high halves: + 0x1C000 + 2y)
     }
-    mx.frames++; mx.frontFrame = mx.frames; mx.front = mx.wbuf;
+    mx.frames++;
+    if(mxSt3 && getenv("ARES_ST3_LOG")) {   //(a line every 300 frames: the keep bit, the pictures dropped, the table's starts, the colours)
+      static u32 drops, kept; if(dropped) drops++; if(mxKeep) kept++;
+      if(mx.frames % 300 == 0) { print("[st3] frame ", mx.frames, ": keep on in ", kept, " of 300, dropped ", drops, ", table starts ", mxGen, ", numbers used ", mxKn - 1, "\n"); drops = 0; kept = 0; }
+    }
+    if(dropped) return;   //(fit 12: a picture that filled a kept table is not shown)
+    mx.frontFrame = mx.frames; mx.front = mx.wbuf;
     for(u32 k : range(3)) if(k != mx.front && k != mx.lock) { mx.wbuf = k; break; }
   }
   auto mxRead(u32 off, n16& value) -> bool {
     if(!mx.armed) return false;
+    if(mxSt3 && off >= 0x1c000 && off < 0x1c1c0) { value = mxSumHi[mx.lock == 3 ? 2 : mx.lock][(off - 0x1c000) >> 1]; return true; }
     if(off < 0x1c000) {
       if(mx.lock == 3 && mx.on) mxTrap(1, "a picture read with no picture locked (the cart answers from picture 2)");
       value = mxPic[(mx.lock == 3 ? 2 : mx.lock) * 57344 + (off >> 1)];
@@ -715,13 +735,13 @@ struct EverDrivePro : Interface {
       dxSync();
       if(off >> 1 == 0x40080 >> 1 && !mx.on) mxStart();
       u32 k = off >> 1 & 7;
-      value = (n16)(k == 0 ? (u32)mx.frontFrame : k == 1 ? mx.front : k == 2 ? (u32)mx.frames : k == 3 ? mxLogWp : k == 4 ? 0x4d58u : k == 6 && mxSt2 ? 0x530bu : k == 6 && mxFit9 ? 0x0609u : k == 6 && mxFit8 ? 0x0608u
+      value = (n16)(k == 0 ? (u32)mx.frontFrame : k == 1 ? mx.front : k == 2 ? (u32)mx.frames : k == 3 ? mxLogWp : k == 4 ? 0x4d58u : k == 6 && mxSt3 ? 0x530cu : k == 6 && mxSt2 ? 0x530bu : k == 6 && mxFit9 ? 0x0609u : k == 6 && mxFit8 ? 0x0608u
                     : k == 6 && mxFit7 ? 0x0607u : k == 6 && mxFit6 ? 0x0606u : k == 7 && mxFit8 ? (u32)mxMus : 0u);
       return true;
     }
     if(mxFit6 && off >= 0x40200 && off < 0x40300) {   //(fit 6) run / hold / reset
       dxSync();
-      if(mx.on && mxSt2 && (off >> 1 & 7) >= 4) { if((off >> 1 & 7) == 4) mxCoarse = true; if((off >> 1 & 7) == 5) mxCoarse = false; return false; }
+      if(mx.on && mxSt2 && (off >> 1 & 7) >= 4) { u32 k = off >> 1 & 7; if(k == 4) mxCoarse = true; if(k == 5) mxCoarse = false; if(mxSt3 && k == 6) mxKeep = true; if(mxSt3 && k == 7) mxKeep = false; return false; }
       if(mx.on) { u32 k = off >> 1 & 3; if(k == 0) mx.hold = false; if(k == 1) mx.hold = true; if(k == 2) { mx.reset = true; mx.frames = 0; mx.frontFrame = 0; mx.front = 3; mxMus = 0; mxLogWp = 0; mxQ.clear(); mxQd = 0; } }   //(the engine's counters at once, as its run going low)
       return false;
     }
@@ -842,12 +862,15 @@ struct EverDrivePro : Interface {
     dracx = rbfModel == "dracx";
     gotx = rbfModel == "gotx";
     tbOn = rbfModel == "tomba" || rbfModel == "tomba11";
-    mxOn = rbfModel == "mmx" || rbfModel == "mmx5" || rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2";
-    mxFit6 = rbfModel == "mmx" || rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2";
-    mxFit7 = rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2";
-    mxFit8 = rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2";
-    mxFit9 = rbfModel == "mmx9" || rbfModel == "st2";
-    mxSt2 = rbfModel == "st2";   //(Super Turrican 2 32X MD+FX fit 11: fit word 0x530B, the coarse-colour bit at + 0x40208 on / + 0x4020A off)
+    mxOn = rbfModel == "mmx" || rbfModel == "mmx5" || rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3";
+    mxFit6 = rbfModel == "mmx" || rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3";
+    mxFit7 = rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3";
+    mxFit8 = rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3";
+    mxFit9 = rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3";
+    mxSt3 = rbfModel == "st3";   //(fit 12: the fit word 0x530C; a line's 32-bit sum at + 0xE204 + 2y / + 0x1BE00 + 2y, the keep bit + 0x4020C on /
+                                 // + 0x4020E off, + 0xE200 = {the table's starts, past 255, the next number}, the runs' room 0x6C00 words)
+    mxKeep = false; mxGen = 0; mxFresh = true; mxKn = 1; mxKovf = false; std::fill(mxKnum.begin(), mxKnum.end(), 0);
+    mxSt2 = rbfModel == "st2" || rbfModel == "st3";   //(Super Turrican 2 32X MD+FX fit 11: fit word 0x530B, the coarse-colour bit at + 0x40208 on / + 0x4020A off)
     mxCoarse = false;   //(fit 5, 'mmx5': no hold, reset or poke; register word 6 is its held-tick count)
     if(mxOn) mxPic.assign(3 * 57344, 0);
     tbW3 = rbfModel == "tomba11";
