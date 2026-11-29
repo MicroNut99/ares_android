@@ -6,6 +6,10 @@ namespace sapx {
 #include "sapx/sapm.h"
 }
 extern "C" { long ares_sapx_frame = -1; }   //(Sapphire docs/68, local: the sapx engine's last frame - harness)
+#include "cartfx/cartfx.h"   //the CD32X cart compositor (CD32X-BootCamp cartfx/): Hurrican, Jazz REV, SuperTux REV
+#include "ordbg/ordbg_model.h"   //OutRun CD32X (fpga/ordbg): the EverDrive's 'ordbg' debug core
+#include "orfx/orfx_board.h"     //OutRun CD32X (fpga/orfx): the renderer core (with ordbg: 'orfx')
+#include "shfx/shfx_board.h"     //Super Hang-On CD32X FX: the arcade's main CPU and video ('shfx')
 namespace Board {
 
 //U-R-R (MicroNut99/rev32xcd cartridge/fpga): the Mega EverDrive PRO FPGA core's engine, when the
@@ -23,6 +27,8 @@ static urrfx::Engine* urrFx = nullptr;
 #include "arcade-card-engine.hpp"
 #include "sapphire-cells.hpp"
 #include "sapphire-huchost.hpp"
+#include "mdp.hpp"
+#include "edio.hpp"          //the EverDrive's I/O registers and its MCU's file commands (Super Hang-On CD32X FX's saves)
 #include "everdrive-pro.cpp"
 #include "mega-32x.cpp"
 #include "debugger.cpp"
