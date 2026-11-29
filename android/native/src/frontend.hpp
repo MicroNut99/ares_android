@@ -113,8 +113,9 @@ public:
   void profileStart();
   //cache line fills of the master [0-7] and the slave [8-15], by area
   void fillStats(uint64_t out[16]) const;
-  void vdpDump(uint16_t* vram, uint16_t* cram, uint16_t* vsram) const;   //the Genesis VDP's memories (64 K, 64, 40 words)
-  uint32_t sdram32(uint32_t address) const;   //32X SDRAM, big-endian long at 0x06xxxxxx
+  void vdpDump(uint16_t* vram, uint16_t* cram, uint16_t* vsram, uint16_t* regs = nullptr) const;   //the Genesis VDP's memories (64 K, 64, 40 words); regs: 16 words of its registers' state
+  uint32_t sdram32(uint32_t address) const;
+  void fbDump(uint16_t* fb, uint16_t* bb, uint16_t* cram, uint16_t* misc) const;   //Sapphire docs/83: the 32X frame buffers   //32X SDRAM, big-endian long at 0x06xxxxxx
   bool profileWrite(const std::string& file);
 
   //log lines from the core and from the loader (shown in the app's log view)

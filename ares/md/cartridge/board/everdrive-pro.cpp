@@ -506,10 +506,14 @@ struct EverDrivePro : Interface {
   //as tools/m2host/sapm_pc.c does), each frame's sapm_hash, the recording's RAM writes (u32 frame, address, value: below
   //0x2000 base RAM, from 0x2000 CD RAM - sapm_pc's RUN_POKES), the backup RAM at power-on
   inline static std::vector<u16> sxMasks;
+  //(Sapphire docs/69: the core's step - 2 (ID 5A02, busy word A2: the line table's Y bit 15) unless SAPX_STEP=1 (fit 4))
+  inline static int sxStep = getenv("SAPX_STEP") ? atoi(getenv("SAPX_STEP")) : 2;
+  //(Sapphire docs/68, local: the engine's last whole frame, for the harness's screenshot lines - ares_sapx_frame below)
   inline static std::vector<u32> sxPokes;
   inline static FILE* sxHashes = nullptr;
   static auto sxFrame(void* user, long k) -> void {
     auto* e = (EverDrivePro*)user;
+    ares_sapx_frame = k;
     if(sxHashes) { fprintf(sxHashes, "frame %ld hash %08x\n", k, sapx::sapm_hash(0)); fflush(sxHashes); }
     if(!sxMasks.empty()) sapx::sapm_pad(k + 1 < (long)sxMasks.size() ? sxMasks[k + 1] : 0);
     for(u32 i = 0; i + 2 < sxPokes.size(); i += 3) if(sxPokes[i] == (u32)(k + 1)) {   //(after this frame's hash, before the next frame)
@@ -607,7 +611,7 @@ struct EverDrivePro : Interface {
       if(off & 0x10) value = (n16)(sx.prQ << 8 | (sx.prV ? 0x80 : 0));                     //the CD RAM peek: {byte, valid, busy 0}
       else if(off & 8) value = (n16)a;                                                       //CD-DA's play's start, 15-0
       else if(off & 4) value = off & 2 ? (n16)((a >> 31 ? 0x8000 : 0) | (a >> 24 & 3) << 13 | (a >> 16 & 0x1f))
-                                       : (n16)(0xa100 | (sx.on ? sapx::sapm_card_flags() & 1 : 0) << 2 | (need ? 2 : 0));   //the busy word
+                                       : (n16)((sxStep >= 2 ? 0xa200 : 0xa100) | (sx.on ? sapx::sapm_card_flags() & 1 : 0) << 2 | (need ? 2 : 0));   //the busy word
       else if(off & 2) value = (n16)((want >> 16 & 0x1f) | (sx.on ? sapx::sapm_base_ram()[sx.pkA & 0x1fff] << 8 : 0));
       else value = (n16)want;
       return true;
@@ -628,7 +632,7 @@ struct EverDrivePro : Interface {
     else if(w < 0x600) value = sapx::sapm_colors()[w - 0x400] & 0x1ff;
     else if(w < 0x700) value = sapx::sapm_sat()[w - 0x600];
     else if(w < 0x705) value = sapx::sapm_snapshot()[w - 0x700];
-    else if(w >= 0x800) value = sapx::sapm_lines()[(w & 0xff) * 2 + (w >> 8 & 1)] & (w & 0x100 ? 0x1ff : 0x3ff);
+    else if(w >= 0x800) value = sapx::sapm_lines()[(w & 0xff) * 2 + (w >> 8 & 1)] & (w & 0x100 ? (sxStep >= 2 ? 0x81ff : 0x1ff) : 0x3ff);   //(Sapphire docs/69: core step 2 - Y bit 15, the line's sprites off)
     else value = 0;
     return true;
   }

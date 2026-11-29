@@ -48,6 +48,9 @@ auto VDP::CRAM::read(n6 address) const -> n16 {
 }
 
 auto VDP::CRAM::write(n6 address, n16 data) -> void {
+  //(Sapphire docs/71, local: CRAM writes in the active display - a console shows a dot for each; ARES_CRAMDOT=1 logs them)
+  { static int on = -1; if(on < 0) on = getenv("ARES_CRAMDOT") != nullptr;
+    if(on && vdp.vcounter() < 224 && vdp.io.displayEnable) { static u32 n; if(n++ < 4000) fprintf(stderr, "cramdot v %u h %u a %u d %03x\n", (u32)vdp.vcounter(), (u32)vdp.hcounter(), (u32)address, (u32)data); } }
   data = data.bit(1,3) << 0 | data.bit(5,7) << 3 | data.bit(9,11) << 6;
   memory[address] = data;
   bus.data = data;

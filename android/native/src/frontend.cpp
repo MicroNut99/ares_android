@@ -500,17 +500,34 @@ void Session::fillStats(uint64_t out[16]) const {
   for(int k = 0; k < 8; k++) out[k] = ares::MegaDrive::m32x.shm.fills[k], out[8 + k] = ares::MegaDrive::m32x.shs.fills[k];
 }
 
-void Session::vdpDump(uint16_t* vram, uint16_t* cram, uint16_t* vsram) const {
+void Session::vdpDump(uint16_t* vram, uint16_t* cram, uint16_t* vsram, uint16_t* regs) const {
   auto& v = ares::MegaDrive::vdp;
   for(uint32_t a = 0; a < 65536; a++) vram[a] = v.debugVRAM(a);
   for(uint32_t a = 0; a < 64; a++) cram[a] = v.debugCRAM(a);
   for(uint32_t a = 0; a < 40; a++) vsram[a] = v.debugVSRAM(a);
+  if(regs) {   //(Sapphire docs/68: the planes' places and sizes, the scroll modes, the display's switches)
+    regs[0] = v.layerA.nametableAddress; regs[1] = v.layerB.nametableAddress; regs[2] = v.window.nametableAddress;
+    regs[3] = v.layers.nametableWidth | v.layers.nametableHeight << 4; regs[4] = v.layers.hscrollMode | v.layers.vscrollMode << 4;
+    uint16_t io[3]; v.debugIO(io);
+    regs[5] = v.layers.hscrollAddress; regs[6] = io[0];
+    regs[7] = io[1]; regs[8] = v.window.io.hoffset | v.window.io.hdirection << 15;
+    regs[9] = v.window.io.voffset | v.window.io.vdirection << 15; regs[10] = v.sprite.nametableAddress;
+    regs[11] = v.layerA.generatorAddress; regs[12] = v.layerB.generatorAddress; regs[13] = io[2];
+    regs[14] = 0; regs[15] = 0x5EC0;
+  }
 }
 
 uint32_t Session::sdram32(uint32_t address) const {
   auto& m = ares::MegaDrive::m32x.sdram;
   uint32_t i = (address & 0x3fffc) >> 1;
   return (uint32_t)(uint16_t)m[i] << 16 | (uint16_t)m[i + 1];
+}
+
+void Session::fbDump(uint16_t* fb, uint16_t* bb, uint16_t* cram, uint16_t* misc) const {
+  auto& v = ares::MegaDrive::m32x.vdp;
+  for(uint32_t i = 0; i < 65536; i++) { fb[i] = i < v.fbram.size() ? (uint16_t)v.fbram[i] : 0; bb[i] = i < v.bbram.size() ? (uint16_t)v.bbram[i] : 0; }
+  for(uint32_t i = 0; i < 256; i++) cram[i] = (uint16_t)v.cram[i];
+  misc[0] = (uint16_t)v.mode; misc[1] = (uint16_t)v.lines; misc[2] = (uint16_t)v.priority; misc[3] = 0;
 }
 
 void Session::profileStart() {

@@ -5,6 +5,7 @@
 namespace sapx {
 #include "sapx/sapm.h"
 }
+extern "C" { long ares_sapx_frame = -1; }   //(Sapphire docs/68, local: the sapx engine's last frame - harness)
 namespace Board {
 
 //U-R-R (MicroNut99/rev32xcd cartridge/fpga): the Mega EverDrive PRO FPGA core's engine, when the

@@ -47,6 +47,19 @@ auto M32X::SH7604::main() -> void {
 
 auto M32X::SH7604::instructionPrologue(u16 instruction) -> void {
   debugger.instruction(instruction);
+  //(DIAG, Sapphire docs/108: ARES_SH2RING=<lo>:<hi> - the master's last 512 instructions' PC, PR and SP, printed once
+  //when its PC first falls in [lo, hi))
+  if(this == &m32x.shm) {
+    static int init = 0; static u32 lo = 0, hi = 0, n = 0, done = 0; static u32 rp[512], rr[512], rs[512];
+    if(!init) { init = 1; if(auto e = getenv("ARES_SH2RING")) sscanf(e, "%x:%x", &lo, &hi); }
+    if(hi && !done) {
+      const u32 pc = (regs.PC - 4) & 0x0FFFFFFF;
+      rp[n & 511] = pc; rr[n & 511] = regs.PR; rs[n & 511] = regs.R[15]; n++;
+      if(pc >= lo && pc < hi) { done = 1;
+        for(u32 i = n > 512 ? n - 512 : 0; i < n; i++) fprintf(stderr, "sh2ring %08x pr %08x sp %08x op %04x\n", rp[i & 511], rr[i & 511], rs[i & 511], 0);
+      }
+    }
+  }
 }
 
 auto M32X::SH7604::clockNow() -> u64 {

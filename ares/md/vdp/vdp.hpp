@@ -35,6 +35,11 @@ struct VDP : Thread {
   //(the headless harness's --dump-vdp, DraculaX CD32X docs/106: the memories as they stand)
   auto debugVRAM(u32 a) const -> u16 { return vram.memory[a & 0xffff]; }
   auto debugCRAM(u32 a) const -> u16 { return cram.memory[a & 63]; }
+  //(Sapphire docs/68, local: the mode registers' state for a VDP dump)
+  auto debugIO(u16* r) const -> void {
+    r[0] = io.displayEnable | io.displayWidth << 1 | io.shadowHighlightEnable << 2 | io.displayOverlayEnable << 3 | io.leftColumnBlank << 4;
+    r[1] = io.backgroundColor; r[2] = command.increment;
+  }
   auto debugVSRAM(u32 a) const -> u16 { return a < 40 ? (u16)vsram.memory[a] : 0; }
   auto hcounter() const -> u32 { return state.hcounter; }
   auto vcounter() const -> u32 { return state.vcounter; }
