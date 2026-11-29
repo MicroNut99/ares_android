@@ -149,6 +149,8 @@ struct M92Fx {
       case 5: v = 0; break;
       case 6: v = fit8 ? 0x0101 : 0x0100; break;
       case 7: v = (u16)((paused ? 4 : 0) | (armed ? 2 : 0) | (on ? 1 : 0)); break;
+      case 8: v = 0xffff; break;   //(the peek: the replay has no game RAM - 0xFFFF matches no cheat's value)
+      case 9: v = 0; break;
       default: v = 0;
       }
       return true;
