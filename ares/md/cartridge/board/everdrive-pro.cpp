@@ -188,8 +188,11 @@ struct EverDrivePro : Interface {
   u64 mfFrames = 0;
   auto mfNow() -> u64 {
     u32 v = vdp.vcounter(); u32 l = v <= 0xea ? v : (v >= 0x1e5 ? v - 0x1e5 + 0xeb : 0xea);
-    return mfFrames * 1'000'000 / 59.923 + ((l + 262 - 224) % 262) * 63556 / 1000;
+    u64 t = mfFrames * 1'000'000 / 59.923 + ((l + 262 - 224) % 262) * 63556 / 1000;
+    if(t < mfLast) t = mfLast;   //(between line 224 and the blank's edge: the frame not counted yet - never backwards)
+    return mfLast = t;
   }
+  u64 mfLast = 0;
 
   //A fault the console has and the emulator cannot have by itself: a USB read of the cart's memory (edlink memrd) while
   //the game runs. In krikzz's base (lib_base pi_map.sv, dma.sv, mem_ctrl) the MCU's address and OE then replace the

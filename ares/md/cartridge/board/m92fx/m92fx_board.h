@@ -8,6 +8,10 @@
 //palette, the sound log, and that nothing reads the cart's ROM once the core runs.
 //  M92_REPLAY=<file>   the recording (no file: the window answers, no pictures come)
 //  M92_TRACE=1         a line a second
+//  M92_FIT=7           the fit 7 core (version 0x0100: none of fit 8's pause, reset, pokes, player 2); default fit 8
+//Fit 8 (version 0x0101, docs/08): + 0x40180 / + 0x40182 paused / running (the replay stands still), + 0x40184 the core
+//reset (the replay from its start), + 0x50000 + (a << 1) / + 0x4C000 + (v << 1) a poke (counted, the last shown), + 0x70000
+//+ (b << 1) player 2's inputs (counted)
 //The cart bus side (bank 26, wherever it is mapped; byte offsets in the bank):
 //  + 0x00000-0x3FFFF  the locked picture's buffer: + 0 the palette, + 0x200 the info, + 0x400 the frame buffer's image
 //  + 0x40000-0x4001F  the registers: front_frame, front, frames, the sound log's pointer, ID 0x4D39, lost, 0x0100, state
@@ -27,8 +31,10 @@ struct M92Fx {
   struct Snd { u64 us; u16 cmd; };
   ::std::vector<Pic> pics; ::std::vector<Snd> snds; size_t pi = 0, si = 0;
   //what the console did (printed a second with M92_TRACE, and at the end)
-  u64 nLock = 0, nPad = 0, nPic = 0, nReg = 0, nTorn = 0, nShRom = 0, nMdRom = 0, nMdVec = 0, nRomWr = 0, nShown = 0;
+  u64 nFx = 0, nLock = 0, nPad = 0, nPic = 0, nReg = 0, nTorn = 0, nShRom = 0, nMdRom = 0, nMdVec = 0, nRomWr = 0, nShown = 0;
   u64 lastTrace = 0;
+  bool fit8 = !(getenv("M92_FIT") && atoi(getenv("M92_FIT")) == 7), paused = false;
+  u64 pausedAt = 0, nPoke = 0, nPad2 = 0, nReset = 0; u32 pokeA = 0, lastPoke = 0;
   bool trace = getenv("M92_TRACE") != nullptr;
 
   auto load() -> void {
@@ -71,14 +77,15 @@ struct M92Fx {
   }
   auto advance(u64 now) -> void {
     if(!on) return;
-    u64 t = now - t0;
+    if(paused) return;
+    u64 t = now > t0 ? now - t0 : 0;
     while(pi < pics.size() && pics[pi].us <= t) publish(pics[pi++]);
     while(si < snds.size() && snds[si].us <= t) { slog[swp & 511] = (u16)((frontFrame & 0xff) << 8 | (snds[si].cmd & 0xff)); swp = (swp + 1) & 511; si++; }
     if(trace && now - lastTrace >= 1'000'000) {
       lastTrace = now;
-      fprintf(stderr, "[m92] t %.1f s: published %zu/%zu, front %u frame %u, lock %u, locks %llu, pad reads %llu (pad %03x), picture reads %llu, register reads %llu, torn %llu, SH2 ROM reads %llu, 68000 ROM reads %llu (+%llu vectors)\n",
+      fprintf(stderr, "[m92] t %.1f s: published %zu/%zu, front %u frame %u, lock %u, locks %llu, pad reads %llu (pad %03x), picture reads %llu, register reads %llu, torn %llu, SH2 ROM reads %llu (+%llu effects), 68000 ROM reads %llu (+%llu vectors)\n",
         t / 1e6, pi, pics.size(), front, frontFrame, lock, (unsigned long long)nLock, (unsigned long long)nPad, pad,
-        (unsigned long long)nPic, (unsigned long long)nReg, (unsigned long long)nTorn, (unsigned long long)nShRom,
+        (unsigned long long)nPic, (unsigned long long)nReg, (unsigned long long)nTorn, (unsigned long long)nShRom, (unsigned long long)nFx,
         (unsigned long long)nMdRom, (unsigned long long)nMdVec);
     }
   }
@@ -89,14 +96,34 @@ struct M92Fx {
     advance(now);
     if(b != Bank) {
       if(on) {
-        if(sh2) { if(nShRom++ < 16 || (nShRom & (nShRom - 1)) == 0) fprintf(stderr, "[m92 TRAP] (x%llu) an SH2 read the cart (bank %u +0x%05x) while the core runs: its code must be in SDRAM - on the cart the mapper takes a PSRAM chip from the core\n", (unsigned long long)nShRom, b, off); }
+        if(sh2 && b >= 9 && b <= 14) nFx++;        //(the effects' file, read by the slave while one plays: expected, docs/08)
+        else if(sh2) { if(nShRom++ < 16 || (nShRom & (nShRom - 1)) == 0) fprintf(stderr, "[m92 TRAP] (x%llu) an SH2 read the cart (bank %u +0x%05x) while the core runs: its code must be in SDRAM - on the cart the mapper takes a PSRAM chip from the core\n", (unsigned long long)nShRom, b, off); }
         else if(b == 0 && off < 0x1000) nMdVec++;     //(the 68000's jump table and handlers' stubs: few, expected)
         else if(nMdRom++ < 16) fprintf(stderr, "[m92 TRAP] the 68000 read the cart (bank %u +0x%05x) while the core runs\n", b, off);
       }
       return false;
     }
     if(off == 0x40080 && armed && !on) { on = true; t0 = now; fprintf(stderr, "[m92] the core started (board 0x%02x, DIP 0x%06x)\n", board, dip); }
-    if((off & 0x7ff00) == 0x40100) { lock = (off >> 1) & 3; nLock++; }
+    if((off & 0x7ff80) == 0x40100) { lock = (off >> 1) & 3; nLock++; }
+    if(fit8 && on && (off & 0x7fff8) == 0x40180) {
+      u32 k = (off >> 1) & 3;
+      if(k == 0 && !paused) { paused = true; pausedAt = now; }
+      if(k == 1 && paused) { paused = false; t0 += now - pausedAt; }
+      if(k == 2) {   //(the core reset: the writer starts again - no picture, the frames from 0 - and the recording)
+        nReset++; t0 = now; pi = 0; si = 0; front = 3; frontFrame = 0; frames = 0; target = 0;
+        fprintf(stderr, "[m92] the core reset (%llu)\n", (unsigned long long)nReset);
+      }
+    }
+    if(fit8 && (off & 0x70000) == 0x50000) pokeA = (off >> 1) & 0x7fff;
+    if(fit8 && (off & 0x7f800) == 0x4C000) {
+      u32 v = (off >> 1) & 0x3ff; nPoke++;
+      u32 a = 0xe0000 + pokeA * 2 + ((v >> 8) == 2 ? 1 : 0);
+      if(lastPoke != (a << 8 | (v & 0xff)) || (nPoke & 1023) == 0) {
+        lastPoke = a << 8 | (v & 0xff);
+        if(trace) fprintf(stderr, "[m92] poke 0x%05x = 0x%02x (%llu pokes)\n", a, v & 0xff, (unsigned long long)nPoke);
+      }
+    }
+    if(fit8 && (off & 0x78000) == 0x70000) nPad2++;
     if((off & 0x78000) == 0x60000) { pad = (u16)((off >> 1) & 0xfff); nPad++; }
     if(!armed) return false;
     if(off < 0x40000) {
@@ -120,8 +147,8 @@ struct M92Fx {
       case 3: v = (u16)swp; break;
       case 4: v = 0x4D39; break;
       case 5: v = 0; break;
-      case 6: v = 0x0100; break;
-      case 7: v = (u16)((armed ? 2 : 0) | (on ? 1 : 0)); break;
+      case 6: v = fit8 ? 0x0101 : 0x0100; break;
+      case 7: v = (u16)((paused ? 4 : 0) | (armed ? 2 : 0) | (on ? 1 : 0)); break;
       default: v = 0;
       }
       return true;
@@ -145,7 +172,7 @@ struct M92Fx {
         u32 n = (off >> 2) & 0xff;
         if(n == 0xff) { armed = ((u32)keyHi << 16 | data) == 0x4D39324B; fprintf(stderr, "[m92] the key: %s\n", armed ? "'M92K', armed" : "wrong"); }
         if(n == 0) board = data & 0x1ff;
-        if(n == 1) dip = (u32)(keyHi & 0xff) << 16 | data;
+        if(n == 1) { dip = (u32)(keyHi & 0xff) << 16 | data; if(on) fprintf(stderr, "[m92] the DIP switches: 0x%06x\n", dip); }
       }
     }
     return false;
@@ -153,8 +180,9 @@ struct M92Fx {
 
   auto report() -> void {
     if(!loaded) return;
-    fprintf(stderr, "[m92] end: published %zu of %zu pictures, locks %llu, pad reads %llu, picture reads %llu, torn %llu, SH2 ROM reads %llu, 68000 ROM reads %llu (+%llu vectors), ROM writes %llu\n",
+    fprintf(stderr, "[m92] fit 8: pokes %llu, player 2 reads %llu, resets %llu\n", (unsigned long long)nPoke, (unsigned long long)nPad2, (unsigned long long)nReset);
+    fprintf(stderr, "[m92] end: published %zu of %zu pictures, locks %llu, pad reads %llu, picture reads %llu, torn %llu, SH2 ROM reads %llu (+%llu effects), 68000 ROM reads %llu (+%llu vectors), ROM writes %llu\n",
       pi, pics.size(), (unsigned long long)nLock, (unsigned long long)nPad, (unsigned long long)nPic, (unsigned long long)nTorn,
-      (unsigned long long)nShRom, (unsigned long long)nMdRom, (unsigned long long)nMdVec, (unsigned long long)nRomWr);
+      (unsigned long long)nShRom, (unsigned long long)nFx, (unsigned long long)nMdRom, (unsigned long long)nMdVec, (unsigned long long)nRomWr);
   }
 };
