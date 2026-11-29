@@ -15,6 +15,7 @@ static urrfx::Engine* urrFx = nullptr;
 #include "realtec.cpp"
 #include "game-genie.cpp"
 #include "ram-cart.cpp"
+#include "mdp.hpp"   //(MD+: from main v1.14, brought here for Gate of Thunder docs/118)
 #include "everdrive-pro.cpp"
 #include "mega-32x.cpp"
 #include "debugger.cpp"

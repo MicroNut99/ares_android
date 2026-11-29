@@ -166,6 +166,7 @@ struct EverDrivePro : Interface {
   //the System Card at bank 27. The machine is gotm.c (board/gotx: Dracula X's dxm.c with GoT's timer, equal to Mednafen from
   //power-on, docs/35), in namespace gotx. Not modelled, as dracx: the engine's own master-clock holds, the save state.
   bool gotx = false;                        //rbfModel == "gotx"
+  MDPlus mdp;                               //(the EverDrive's MD+: mdp.hpp)
   inline static u64 gxPadReads = 0;
   struct Gx {
     bool on = false, armed = false;         //started (the read of + 0x40080); the key taken
@@ -466,6 +467,7 @@ struct EverDrivePro : Interface {
       }
     }
 
+    mdp.load(cartridge->node, pak->attribute("mdpCue"));   //(a .cue beside the game: the EverDrive's OS turns MD+ on)
     program.clear();
     if(auto fp = pak->read("program.rom")) {
       program.resize(min((u32)fp->size(), (u32)16_MiB));
@@ -518,6 +520,7 @@ struct EverDrivePro : Interface {
   }
 
   auto read(n1 upper, n1 lower, n24 address, n16 data) -> n16 override {
+    if(mdp.on) { n16 v; if(mdp.read((u32)(n22)address & ~1u, v)) return v; }   //(MD+ answers before the mapper)
     u32 word = offset(address) >> 1;
     if(gotx) {
       u32 off = (word & 0x3ffff) << 1; n16 v;
@@ -544,7 +547,20 @@ struct EverDrivePro : Interface {
     return ram[word];
   }
 
+  auto vblank(bool line) -> void override {
+    if(line) mdp.frame(Region::PAL() ? 49.701 : 59.923);
+  }
+
+  auto unload() -> void override {
+    mdp.unload(cartridge->node);
+  }
+
+  auto writeBus(n1 upper, n1 lower, n24 address, n16 data) -> void override {
+    if(upper && lower) mdp.write((u32)(n22)address & ~1u, data);   //(mdp.sv takes a word write)
+  }
+
   auto write(n1 upper, n1 lower, n24 address, n16 data) -> void override {
+    if(mdp.on && upper && lower) mdp.write((u32)(n22)address & ~1u, data);
     if(gotx && offset(address) >> 19 == GxBank) gxWrite((offset(address) & 0x7ffff), upper, lower, data);   //(map_got takes any write there, docs/36)
     if(gotx && gx.on && offset(address) >> 19 >= 16 && offset(address) >> 19 <= 30 && offset(address) >> 19 != GxBank) {
       gxTrap(1, {"the console wrote PSRAM chip 1 (bank ", offset(address) >> 19, ") after the start: on the cart the engine owns it - write lost"});
@@ -627,6 +643,7 @@ struct EverDrivePro : Interface {
   }
 
   auto power(bool reset) -> void override {
+    mdp.power();
     dx = {};   //(dracx: the engine at its reset until the start read)
     gx = {};   //(gotx: the same; off at the console's reset too, docs/36)
     for(u32 n : range(8)) bank[n] = n;
