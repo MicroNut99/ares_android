@@ -8,10 +8,17 @@
 //palette, the sound log, and that nothing reads the cart's ROM once the core runs.
 //  M92_REPLAY=<file>   the recording (no file: the window answers, no pictures come)
 //  M92_TRACE=1         a line a second
-//  M92_FIT=7           the fit 7 core (version 0x0100: none of fit 8's pause, reset, pokes, player 2); default fit 8
+//  M92_FIT=7|8|9|10    the core: fit 7 (version 0x0100: none of fit 8's pause, reset, pokes, player 2), fit 8 (0x0101),
+//                      fit 9 (0x0102: + the load port's word 2, the picture's first line of 240 - R-Type Leo docs/09;
+//                      the recording was made with it, so here it is only shown), fit 10 (0x0103, the default: GA22's
+//                      column cache, docs/11 - inside the core, so nothing here changes but the version)
 //Fit 8 (version 0x0101, docs/08): + 0x40180 / + 0x40182 paused / running (the replay stands still), + 0x40184 the core
 //reset (the replay from its start), + 0x50000 + (a << 1) / + 0x4C000 + (v << 1) a poke (counted, the last shown), + 0x70000
 //+ (b << 1) player 2's inputs (counted)
+//The game's RAM (R-Type Leo docs/11, the high scores): the replay has none of its own, so the peek answers from a 64 KB
+//model of the CPU's RAM (0xE0000-0xEFFFF): blank (0x00) at the core's start and reset, the pokes written into it, and
+//  M92_RAM=<s>:<file>[,<s>:<file>...]   at <s> seconds of the core's time the file (a MAME dump of 0xE0000-0xEFFFF,
+//                                       tools/m0/stage.lua's DUMPS) is the RAM, as the game would have written it
 //The cart bus side (bank 26, wherever it is mapped; byte offsets in the bank):
 //  + 0x00000-0x3FFFF  the locked picture's buffer: + 0 the palette, + 0x200 the info, + 0x400 the frame buffer's image
 //  + 0x40000-0x4001F  the registers: front_frame, front, frames, the sound log's pointer, ID 0x4D39, lost, 0x0100, state
@@ -33,13 +40,33 @@ struct M92Fx {
   //what the console did (printed a second with M92_TRACE, and at the end)
   u64 nFx = 0, nLock = 0, nPad = 0, nPic = 0, nReg = 0, nTorn = 0, nShRom = 0, nMdRom = 0, nMdVec = 0, nRomWr = 0, nShown = 0;
   u64 lastTrace = 0;
-  bool fit8 = !(getenv("M92_FIT") && atoi(getenv("M92_FIT")) == 7), paused = false;
+  int fit = getenv("M92_FIT") ? atoi(getenv("M92_FIT")) : 10;
+  bool fit8 = fit >= 8, paused = false;
+  u16 top = 8; u64 nSave = 0, nPeek = 0;   //(fit 9's word 2; the 68000's writes to bank 31, the save - docs/11)
   u64 pausedAt = 0, nPoke = 0, nPad2 = 0, nReset = 0; u32 pokeA = 0, lastPoke = 0;
   bool trace = getenv("M92_TRACE") != nullptr;
+  u8 gram[0x10000] = {};
+  struct RamAt { u64 us; ::std::vector<u8> d; };
+  ::std::vector<RamAt> rams; size_t ri = 0;
+  auto loadRams() -> void {
+    auto e = getenv("M92_RAM"); if(!e) return;
+    ::std::string s = e; size_t p = 0;
+    while(p < s.size()) {
+      size_t c = s.find(',', p); if(c == ::std::string::npos) c = s.size();
+      ::std::string it = s.substr(p, c - p); p = c + 1;
+      size_t k = it.find(':'); if(k == ::std::string::npos) continue;
+      RamAt r{(u64)(atof(it.substr(0, k).c_str()) * 1e6), ::std::vector<u8>(0x10000, 0)};
+      FILE* f = fopen(it.substr(k + 1).c_str(), "rb");
+      if(!f || fread(r.d.data(), 1, 0x10000, f) != 0x10000) { fprintf(stderr, "[m92] M92_RAM %s: cannot read 64 KB\n", it.c_str()); if(f) fclose(f); continue; }
+      fclose(f); rams.push_back(::std::move(r));
+      fprintf(stderr, "[m92] M92_RAM: %s at %.1f s\n", it.substr(k + 1).c_str(), rams.back().us / 1e6);
+    }
+  }
 
   auto load() -> void {
     loaded = true;
     for(auto& b : buf) b.assign(0x200 + 0x100 + 40960, 0);
+    loadRams();
     auto p = getenv("M92_REPLAY");
     if(!p) { fprintf(stderr, "[m92] no M92_REPLAY: the window answers, no pictures\n"); return; }
     FILE* f = fopen(p, "rb");
@@ -80,6 +107,7 @@ struct M92Fx {
     if(paused) return;
     u64 t = now > t0 ? now - t0 : 0;
     while(pi < pics.size() && pics[pi].us <= t) publish(pics[pi++]);
+    while(ri < rams.size() && rams[ri].us <= t) { memcpy(gram, rams[ri].d.data(), 0x10000); if(trace) fprintf(stderr, "[m92] the game's RAM from M92_RAM's %zu\n", ri); ri++; }
     while(si < snds.size() && snds[si].us <= t) { slog[swp & 511] = (u16)((frontFrame & 0xff) << 8 | (snds[si].cmd & 0xff)); swp = (swp + 1) & 511; si++; }
     if(trace && now - lastTrace >= 1'000'000) {
       lastTrace = now;
@@ -110,7 +138,7 @@ struct M92Fx {
       if(k == 0 && !paused) { paused = true; pausedAt = now; }
       if(k == 1 && paused) { paused = false; t0 += now - pausedAt; }
       if(k == 2) {   //(the core reset: the writer starts again - no picture, the frames from 0 - and the recording)
-        nReset++; t0 = now; pi = 0; si = 0; front = 3; frontFrame = 0; frames = 0; target = 0;
+        nReset++; t0 = now; pi = 0; si = 0; ri = 0; memset(gram, 0, sizeof gram); front = 3; frontFrame = 0; frames = 0; target = 0;
         fprintf(stderr, "[m92] the core reset (%llu)\n", (unsigned long long)nReset);
       }
     }
@@ -118,6 +146,7 @@ struct M92Fx {
     if(fit8 && (off & 0x7f800) == 0x4C000) {
       u32 v = (off >> 1) & 0x3ff; nPoke++;
       u32 a = 0xe0000 + pokeA * 2 + ((v >> 8) == 2 ? 1 : 0);
+      gram[a & 0xffff] = (u8)v;
       if(lastPoke != (a << 8 | (v & 0xff)) || (nPoke & 1023) == 0) {
         lastPoke = a << 8 | (v & 0xff);
         if(trace) fprintf(stderr, "[m92] poke 0x%05x = 0x%02x (%llu pokes)\n", a, v & 0xff, (unsigned long long)nPoke);
@@ -147,9 +176,11 @@ struct M92Fx {
       case 3: v = (u16)swp; break;
       case 4: v = 0x4D39; break;
       case 5: v = 0; break;
-      case 6: v = fit8 ? 0x0101 : 0x0100; break;
+      case 6: v = fit >= 10 ? 0x0103 : fit >= 9 ? 0x0102 : fit8 ? 0x0101 : 0x0100; break;
       case 7: v = (u16)((paused ? 4 : 0) | (armed ? 2 : 0) | (on ? 1 : 0)); break;
-      case 8: v = 0xffff; break;   //(the peek: the replay has no game RAM - 0xFFFF matches no cheat's value)
+      case 8: v = (u16)(gram[pokeA * 2] | gram[pokeA * 2 + 1] << 8); nPeek++;   //(the peek: the RAM model, even byte low)
+        if(trace && (nPeek <= 8 || (nPeek & (nPeek - 1)) == 0)) fprintf(stderr, "[m92] peek 0x%05x = 0x%04x (%llu peeks)\n", 0xe0000 + pokeA * 2, v, (unsigned long long)nPeek);
+        break;
       case 9: v = 0; break;
       default: v = 0;
       }
@@ -165,6 +196,8 @@ struct M92Fx {
     advance(now);
     if(b != Bank) {
       //(MD+'s registers, bank 0 + 0x3F7F0-: krikzz's mdp.sv takes those writes; with W off map_ssf writes no memory)
+      //(bank 31 is the EverDrive's battery RAM - its own chip, BRM, not the PSRAM the core has: the save, docs/11)
+      if(b == 31) { if(on && (nSave++ & 255) == 0 && trace) fprintf(stderr, "[m92] a save write to bank 31 +0x%05x\n", off); return false; }
       if(on && !(b == 0 && off >= 0x3f7f0) && nRomWr++ < 16) fprintf(stderr, "[m92 TRAP] a write to the cart (bank %u +0x%05x) while the core runs: its PSRAM is the core's ROMs\n", b, off);
       return false;
     }
@@ -174,6 +207,7 @@ struct M92Fx {
         u32 n = (off >> 2) & 0xff;
         if(n == 0xff) { armed = ((u32)keyHi << 16 | data) == 0x4D39324B; fprintf(stderr, "[m92] the key: %s\n", armed ? "'M92K', armed" : "wrong"); }
         if(n == 0) board = data & 0x1ff;
+        if(n == 2 && fit >= 9) { top = data > 16 ? 16 : data; fprintf(stderr, "[m92] the picture's first line: %u\n", top); }
         if(n == 1) { dip = (u32)(keyHi & 0xff) << 16 | data; if(on) fprintf(stderr, "[m92] the DIP switches: 0x%06x\n", dip); }
       }
     }
@@ -182,7 +216,7 @@ struct M92Fx {
 
   auto report() -> void {
     if(!loaded) return;
-    fprintf(stderr, "[m92] fit 8: pokes %llu, player 2 reads %llu, resets %llu\n", (unsigned long long)nPoke, (unsigned long long)nPad2, (unsigned long long)nReset);
+    fprintf(stderr, "[m92] fit %d: pokes %llu, player 2 reads %llu, resets %llu, the first line %u, save writes to bank 31 %llu\n", fit, (unsigned long long)nPoke, (unsigned long long)nPad2, (unsigned long long)nReset, top, (unsigned long long)nSave);
     fprintf(stderr, "[m92] end: published %zu of %zu pictures, locks %llu, pad reads %llu, picture reads %llu, torn %llu, SH2 ROM reads %llu (+%llu effects), 68000 ROM reads %llu (+%llu vectors), ROM writes %llu\n",
       pi, pics.size(), (unsigned long long)nLock, (unsigned long long)nPad, (unsigned long long)nPic, (unsigned long long)nTorn,
       (unsigned long long)nShRom, (unsigned long long)nFx, (unsigned long long)nMdRom, (unsigned long long)nMdVec, (unsigned long long)nRomWr);
