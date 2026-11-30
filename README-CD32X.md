@@ -349,6 +349,24 @@ ares-headless --game OpenLaraCD32X_v14r1_PROF.cue --machine cd32x --bios-us us.b
   --press 310: --screenshot 1500:ol.ppm
 ```
 
+### Gate of Thunder CD32X (29 Nov 2026): the EverDrive PRO cart's engine, console timing
+
+The owner's direct captures of GoT v78-v81 (`_D` / `_DS` timing lines, Mega EverDrive PRO with the PC Engine
+engine in its FPGA, MD+, no Sega CD) against `ares-headless --machine 32x` with `ARES_32X_TIMING=console`
+(v80 `_D`, stage 1, autofire; the master's second in hundredths: P pictures a second, R the picture read from
+the cart, S the sprites, L the list and the rest of the drawing):
+
+| | P | R | S | L |
+|---|---|---|---|---|
+| console, stage 1 (16-47-39, 15-135 s) | 30-46 | 15-44 | 16-27 | 34-45 |
+| ares console timing, stage 1 | 30-53 | 19-51 | 12-19 | 28-32 |
+| ares, no timing (all GoT runs before 29 Nov) | 55-60 | 23-30 | 12 | 25-30 |
+
+The low-P seconds are high-R seconds in both (console P 29-31 with R 40-57 in stages 1-7; ares P 30 with R 51).
+The sprites (frame buffer writes) run ~1.5x long on the console: not yet fitted. GoT's `_DR` line (R's parts:
+the cart reads straight, again, the second looks) on the console comes next and goes into this table.
+Without `ARES_32X_TIMING` (headless has no menu) a run has none of the console's costs: GoT's scripts set it now.
+
 ### Build commands
 
 The probe disc (in the CD32X BootCamp folder; `EDCD=1` also makes the EverDrive launcher, and the
