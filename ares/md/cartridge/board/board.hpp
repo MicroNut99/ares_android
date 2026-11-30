@@ -24,6 +24,9 @@ struct Interface {
   //an SH2 read of the cart while the 68000 holds RV = 1: a real cartridge is held off by the 32X until
   //RV = 0; a board that answers the SH2 anyway, with garbage, returns true (the Mega EverDrive PRO)
   virtual auto answersDuringRV() -> bool { return false; }
+  //an SH2 read of the cart that a cart core's window answers (the M92 core's picture, bank 26): the 32X charges it
+  //the extra wait measured on the console (timing key "win", M32X::Timing::winRead) on top of a cart read's
+  virtual auto sh2Window(n24 address) -> bool { return false; }
   virtual auto vblank(bool line) -> void {}
   virtual auto hblank(bool line) -> void {}
   virtual auto power(bool reset) -> void {}
