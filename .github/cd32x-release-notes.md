@@ -1,3 +1,9 @@
+ares CD32X v1.16 - Sapphire CD32X's cart core (sapx) and its console timing (29 Nov 2026)
+
+- v1.16: **Sapphire CD32X's cart core modelled** (EverDrive rbf model `sapx`; MicroNut99/Sapphire_CD32X): Gate of Thunder's PC Engine CD core with the Arcade Card, the sector port, the CD RAM peek / poke, the save port (2 KB at bank 31 + 0x1000), the PSG ring, the pad after the unlock. **Fit 4** (the console kits v38-v43) is known by its SHA-256; the model is its step 2 (`SAPX_STEP=1` the older step). `SAPX_MASKS` / `SAPX_POKES` play a recording into it.
+- v1.16: README-CD32X: **Sapphire on the console against ares**: the picture rate close overall (0.95x) but 0.7-0.85x in the busiest scenes; the secondary SH2's palette choice is late for the master in 71 % of the console's pictures against 52 % in ares - the secondary finishes later against the master on the console.
+- A green run here is never a console pass.
+
 ares CD32X v1.15 - R-Type Leo 32X MD+FX and Gunforce2 32X MD+FX's M92 cart core (28 Nov 2026)
 
 - v1.15: **the M92 cart core modelled** (EverDrive rbf model `m92`; MicroNut99/RType_Leo_MD-FX, MicroNut99/GunForce232x_CD-FX): MiSTer's Irem M92 core in the cart's FPGA (the V33, GA21/22/23 on the cart's SRAM and PSRAM, the picture writer, the window in bank 26). The core is not emulated: its pictures and sound commands are a **replay of the core's own RTL** (`M92_REPLAY=<recording>` from the port's `fpga/sim` bench, `TB_DUMP`), played at the core's time from its start, so what ares checks is the 32X program - the load port and its key `M92K`, the start, the three-buffer lock, the copy of run-length or 8-bit pictures, the palette, the sound log - and **traps any cart ROM read once the core runs** (on the cart both PSRAM chips are the core's).
