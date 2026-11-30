@@ -192,7 +192,9 @@ Jazz Jackrabbit REV and SuperTux REV (CD32X-BootCamp `cartfx/`: the specificatio
 SHA-256 (`cartfx/quartus/RBF_SHA256.txt`; models `cartfx-hur`, `cartfx-oj`, `cartfx-stx`) and answers with the
 reference model (`ares/md/cartridge/board/cartfx/`): krikzz's mapper until the key, then SH2 reads of cart
 0x3E0000-0x3FFFFF are the engine's. Its time: after a GO the engine is busy for the model's estimate of the engine's
-own time (within 0-20 % of the Verilog alone) x `CARTFX_SPEED` percent (120 by default), and the words sent
+own time (within 0-20 % of the Verilog alone) x `CARTFX_SPEED` percent (110 by default since 29 Nov 2026; 120 before; an
+UPLOAD 125 ns a word, the SH2's reads of the window 9 clocks more with the console timing: "Hurrican CD32X's cart core
+on the console against ares" below), and the words sent
 meanwhile wait in the cart's queue, so a SHOW takes effect when the cart's would. Traps `[cartfx TRAP]`: words lost
 to a full queue; the 68000 writing the cart while the engine composes. `CARTFX_TRACE=1` prints each GO. A `SEGA SSF` 32X ROM goes into the EverDrive without a disc too (`--machine 32x --ramcart-type everdrive`),
 with the `mega-pro.rbf` from its folder - so the engine's console test runs as on the console:
@@ -512,13 +514,27 @@ not compared (the photograph's time since the start is not known).
   buffer write in the same loop the console spends about 28 clocks a 16-bit read here. Every EverDrive PRO port that
   reads a core's window with the SH2s (Hurrican's glows, OutRun's `orfx`, Super Hang-On FX) is affected: compare the FX
   ports' table above, where long copies from the cart are 1.3-6x the ares time.
-- Suggested for `bus-internal.cpp` (not done here): an EverDrive PRO cart read cost of its own, about 1.5x today's
-  `cart` for 16- and 32-bit reads and about 1.25x for a line fill, kept apart from the RAM cart's (whose figures the
-  probe and Hurrican B1b set). Check it with this table (the copy should read about 38 / 36 / 28 ms) and with the FX
-  ports' rows.
-- For the cartfx model: the engine runs at about 0.91 of the model's estimate x `CARTFX_SPEED`=120, so
-  `CARTFX_SPEED` about 110 matches the console; UPLOAD (PSRAM -> SRAM) takes time on the console (about 4.1 ms for
-  32,768 words, ~0.13 us a word) where the model does it at once.
+**Put into ares (29 Nov 2026, branch `hurrican-timing`), for the cartfx cores ('cartfx-*' models):**
+- `ARES_32X_TIMING=console` now includes `board=1`: the cart's board adds its own cost to an SH2 cart read
+  (`Board::sh2ReadExtra16`). The EverDrive PRO adds it to reads of the cartfx window (cart 0x3E0000-0x3FFFFF, once
+  the engine is keyed): `CARTFX_RD` = 9 clocks a read, `CARTFX_RDFILL` = 3.5 a read within a cache line fill. Only
+  for the window measured here; the EverDrive's other cart reads, and every other board, are as before (`board=0`
+  turns it off).
+- The engine's time: `CARTFX_SPEED` 110 % of the estimate by default (was 120).
+- UPLOAD (PSRAM -> SRAM): the engine busy `CARTFX_UPLOAD_NS` = 125 ns a word (was at once).
+
+CFXTEST 4 again with these (the same file, read after 20 s):
+
+| | Console | ares before | **ares now** |
+|---|---|---|---|
+| copy, word / long / cached reads | 38.1 / 36.2 / 28.3 ms | 25.9 / 24.2 / 23.4 | **37.6 / 35.9 / 28.1** |
+| engine, chip 0, checks 0-7 (ms) | 7.3 8.1 21.6 6.5 9.7 8.7 24.9 1.5 | 7.9 8.7 23.4 9.0 10.9 9.6 27.4 1.7 | **7.3 8.0 21.5 8.2 10.0 8.8 25.1 1.5** |
+| check 3: engine / SH2 (chip 0) | 6.5 / 10.6 | 9.0 / 9.0 | **8.2 / 11.5** |
+| slowest engine frame | 25.0 | 27.4 | **25.1** |
+
+Left: check 3's engine time (the estimate for Jazz's SRAM tile maps is high: 8.2 against 6.5); the reads the core
+does again (not modelled); the EverDrive PRO's cart reads outside a cartfx window (other cores: the FX ports' table
+above - their own windows would need their own measurement).
 
 Hurrican's own console readings since P1 (the P1 row in "The data used" is still its only timing line):
 
