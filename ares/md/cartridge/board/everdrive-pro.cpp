@@ -130,7 +130,7 @@ struct EverDrivePro : Interface {
   };
   static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "ordbg", "orfx", "cartfx-hur", "cartfx-oj", "cartfx-stx",
                                                "cartfx-hur8", "cartfx-oj8", "cartfx-stx8",
-                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "rrfx"};    //the models this board has (more as cores are added)
+                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "rrfx", "m92"};    //the models this board has (more as cores are added)
 
   auto identifyRbf() -> void {
     rbfModel = "";
@@ -190,6 +190,20 @@ struct EverDrivePro : Interface {
   //0x160000-0x19FFFF, registers at 0x07F000, pictures at 0x300000; its ROMs packed from bank 16
   bool shfx = false;                        //rbfModel == "shfx"
   ShFx sh;
+  //R-Type Leo MD-FX / Gun Force II CD-FX (m92fx/m92fx_board.h): the M92 core's window in bank 26, its pictures and sound
+  //commands replayed from a recording of the core's RTL (M92_REPLAY); traps for cart ROM reads once it runs
+  bool m92fx = false;                       //rbfModel == "m92"
+  M92Fx mf;
+  //(its time: the frames since power-on and the line in this one - nowUs() loses the time between two accesses more
+  //than 100 lines apart, and the 32X program leaves the cart alone while it waits for a blank)
+  u64 mfFrames = 0;
+  auto mfNow() -> u64 {
+    u32 v = vdp.vcounter(); u32 l = v <= 0xea ? v : (v >= 0x1e5 ? v - 0x1e5 + 0xeb : 0xea);
+    u64 t = mfFrames * 1'000'000 / 59.923 + ((l + 262 - 224) % 262) * 63556 / 1000;
+    if(t < mfLast) t = mfLast;   //(between line 224 and the blank's edge: the frame not counted yet - never backwards)
+    return mfLast = t;
+  }
+  u64 mfLast = 0;
 
   //A fault the console has and the emulator cannot have by itself: a USB read of the cart's memory (edlink memrd) while
   //the game runs. In krikzz's base (lib_base pi_map.sv, dma.sv, mem_ctrl) the MCU's address and OE then replace the
@@ -651,6 +665,7 @@ struct EverDrivePro : Interface {
     ordbg = rbfModel == "ordbg" || orfx;
     gotx = rbfModel == "gotx";
     shfx = rbfModel == "shfx";
+    m92fx = rbfModel == "m92";
     ram.allocate(16_MiB >> 1, 0xffff);
     //the EverDrive's RAM is not blank: it keeps whatever was there (other games, the menu).  A fixed
     //pattern instead of 0xffff, so a program that reads memory it never wrote shows it at once (an AND
@@ -727,6 +742,7 @@ struct EverDrivePro : Interface {
       if(rfx.read(local, v, rrNowUs(), m32x.stats.fbRead + m32x.stats.fbWrite + m32x.stats.sdramRead + m32x.stats.sdramWrite, [&](u32 a) -> u16 { return (u16)ram[a >> 1]; })) return v;
     }
     if(shfx) { u16 v; if(sh.read((u32)(n22)address & ~1u, v)) return v; }
+    if(m92fx) { u16 v; u32 o = offset(address) & ~1u; if(mf.read(o >> 19, o & 0x7ffff, !cpu.active(), mfNow(), v)) return v; }
     if(orfx) {
       u32 local = (n22)address; u16 v;
       if(fx.read(local, v, nowUs(), [&](u32 a) -> u16 { return (u16)ram[a >> 1]; })) return v;
@@ -783,15 +799,18 @@ struct EverDrivePro : Interface {
 
   auto vblank(bool line) -> void override {
     if(line) mdp.frame(Region::PAL() ? 49.701 : 59.923);
+    if(line) mfFrames++;
   }
 
   auto unload() -> void override {
+    if(m92fx) mf.report();
     mdp.unload(cartridge->node);
   }
 
   auto write(n1 upper, n1 lower, n24 address, n16 data) -> void override {
     if(mdp.on && upper && lower) mdp.write((u32)(n22)address & ~1u, data);
     if(shfx && sh.write((u32)(n22)address & ~1u, upper, lower, data)) return;
+    if(m92fx) { u32 o = offset(address) & ~1u; mf.write(o >> 19, o & 0x7ffff, data, mfNow()); }
     if(ordbg && ((u32)(n22)address >> 16) != 0x3e) od.access(offset(address), true, data, (u32)(n22)address >> 19, nowUs());
     if(gotx && offset(address) >> 19 == GxBank) gxWrite((offset(address) & 0x7ffff), upper, lower, data);   //(map_got takes any write there, docs/36)
     if(gotx && gx.on && offset(address) >> 19 >= 16 && offset(address) >> 19 <= 30 && offset(address) >> 19 != GxBank) {
@@ -838,11 +857,16 @@ struct EverDrivePro : Interface {
     if(sh2Clock && near(now, sh2Clock)) corrupt(sh2Word, data);  //the SH2 was on the cart just now
   }
 
+  EdioModel edio;
   auto readIO(n1 upper, n1 lower, n24 address, n16 data) -> n16 override {
-    return data;  //the registers are write-only
+    { static int dbg = getenv("ARES_IO_LOG") ? 1 : 0; if(dbg && (address & 0xffff00) == 0xa13000) printf("[io] r %06x\n", (u32)address); }
+    if(address >= 0xa130d0 && address <= 0xa130df) return edio.readIO(address, data);   //(edio: the MCU's FIFO, edio.hpp)
+    return data;  //the mapper's registers are write-only
   }
 
   auto writeIO(n1 upper, n1 lower, n24 address, n16 data) -> void override {
+    { static int dbg = getenv("ARES_IO_LOG") ? 1 : 0; if(dbg) printf("[io] w %06x %04x %d%d\n", (u32)address, (u32)data, (int)upper, (int)lower); }
+    if(address >= 0xa130d0 && address <= 0xa130df) { edio.writeIO(address, upper, lower, data); return; }
     if(address < 0xa130f0 || address > 0xa130ff) return;
     u32 n = address >> 1 & 7;
     if(ordbg) od.regWrite(n, data);
