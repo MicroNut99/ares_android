@@ -6,6 +6,7 @@
 #include "orfx/orfx_board.h"     //OutRun CD32X (fpga/orfx): the renderer core (with ordbg: 'orfx')
 #include "shfx/shfx_board.h"     //Super Hang-On CD32X FX: the arcade's main CPU and video ('shfx')
 #include "m92fx/m92fx_board.h"   //R-Type Leo MD-FX / Gun Force II CD-FX: the M92 core's window, a replay ('m92')
+#include "tomba/tomba.h"     //Tomba CD32X's engine (MicroNut99/Tomba_CD32X fpga/): the PS1 drawing machine
 namespace Board {
 
 //U-R-R (MicroNut99/rev32xcd cartridge/fpga): the Mega EverDrive PRO FPGA core's engine, when the
