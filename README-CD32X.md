@@ -351,6 +351,28 @@ one timed out. The "17.9 pictures a second" for v50's wait above came from that.
 SH2's own cycle count (`m32x.shm.clockNow()`, the recompiler's pending cycles included): v50's wait, v55's take and
 v56's all give 15.0 pictures a second in Mission 4 with 0 misreads.
 
+**The copy's length calibrated against the console (29 Nov 2026): 10.3 ms, the new default.** r17 copies a frame as the
+lowest-priority user of its SRAM, so the copy on the console is much longer than the 3 ms first assumed. The console's
+USB logs (10 Nov, `MetalSlug_Profile/`, the v51 log disc: the take after the flip's vblank, no wait) show a misread
+(SCB2-4 read twice, different) in 26 % of Mission 4's pictures (876 of 3,392; Mission 3 24 %, Mission 2 15 %,
+Missions 1, 5 and 6 3-9 %). The same take in ares (Metal Slug from s103's vblank 250,000, `-DM3_TAKE_LATE
+-DM3_DROPDIAG`, console timing, two buffers) against the copy's length, pictures with a misread:
+
+| ARES_NEO68K_COPY_US | 3000-9000 | 10000 | 10300 | 10500 | 11000 | 12000 |
+|---|---|---|---|---|---|---|
+| misread pictures | 0 % | 5 % | 25 % | 31 % | 93 % | 100 % |
+
+(The take there falls ~10 ms after the go, so the rate climbs steeply around it; the console's copy varies with the
+SRAM's other users, which spreads the same rate over a wider range of lengths - 10.3 ms is the length that gives the
+console's Mission 4 rate, not a measured duration.) Metal Slug v58's take (it waits on command 13 at the flip) at
+10.3 ms: 0 misreads, 15.0 pictures a second as v51's take, a wait in 155 of 158 pictures, at most 1,507 reads of
+command 13, no timeout.
+
+**The SH2's clock in the W = 1 disturbance model** (29 Nov 2026): the SH2's read time is the thread clock plus the
+recompiler's cycles not yet stepped (a run of recompiled blocks steps at least 200 SH2 cycles, ~8.7 us, at once;
+the model's Window is 1 us). Anything here timing an SH2 against another thread needs the same: `clock()` alone
+lags by up to a block run.
+
 ### Build commands
 
 The probe disc (in the CD32X BootCamp folder; `EDCD=1` also makes the EverDrive launcher, and the

@@ -134,7 +134,8 @@ struct EverDrivePro : Interface {
     auto buffers() -> u32 { static u32 n = 0; if(!n) { auto e = getenv("ARES_NEO68K_BUFFERS"); n = e && atoi(e) == 2 ? 2 : 3; } return n; }
     //the go's copy takes time, as neo_cart.sv's does (38,912 words, ~3 ms; console, Metal Slug's USB log 10 Nov 2026:
     //a take during it was handed the buffer still being written). The words land in order over copyLen; latest
-    //changes when the copy ends; command 13 shows it (cst, bit 10). ARES_NEO68K_COPY_US=<us> (default 3000; 0: instant)
+    //changes when the copy ends; command 13 shows it (cst, bit 10). ARES_NEO68K_COPY_US=<us> (default 10300, the console's -
+    //README-CD32X.md, 29 Nov 2026; 0: instant)
     u16 copyVram[0x8800]; u8 copyPal[0x2000];
     bool copying = false; u32 copyBuf = 0, copyDone = 0; u64 copyStart = 0, copyLen = 0;
     static constexpr u32 CopyWords = 0x8800 + 0x1000;
@@ -368,7 +369,7 @@ struct EverDrivePro : Interface {
         if(b == 3) for(u32 p : range(3)) if(p != taken && p != latest) { b = p; break; }
       }
       static s64 us = -1;
-      if(us < 0) { auto e = getenv("ARES_NEO68K_COPY_US"); us = e ? atoi(e) : 3000; }
+      if(us < 0) { auto e = getenv("ARES_NEO68K_COPY_US"); us = e ? atoi(e) : 10300; }
       snapFrame[b] = frames; snapSpr[b] = sprFrame;
       if(us == 0) {
         memory::copy<u16>(snapVram[b], vram, 0x8800);
@@ -590,7 +591,11 @@ struct EverDrivePro : Interface {
       else if(word >> 18 == neo->window) return neo->windowRead(word << 1 & 0x7ffff);
     }
     if(!cpu.active()) {  //an SH2 (the 68000 reads through Bus / the 32X wrapper on its own thread)
-      u64 now = m32x.shm.active() ? m32x.shm.clock() : m32x.shs.clock();
+      //(the thread clock plus the recompiler's cycles not yet stepped: a run of blocks steps at least 200 SH2
+      // cycles, ~8.7 us, at once - against a 1 us Window, cpu.clock() compared with the bare clock() missed)
+      auto& sh = m32x.shm.active() ? m32x.shm : m32x.shs;
+      bool rc = SH2::Accuracy::Recompiler && sh.recompiler.enabled;
+      u64 now = sh.clock() + (rc ? (u64)sh.regs.CCR * sh.scalar() : 0);
       sh2Word = word;
       sh2Clock = now;
       if(distLast && now + Window >= distFirst && now <= distLast + Window) {  //inside a burst
