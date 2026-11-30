@@ -25,7 +25,6 @@
 #include <map>
 #include <string>
 #include <vector>
-extern "C" long ares_sapx_frame;   //(Sapphire docs/68, local: the sapx engine's last frame)
 
 using namespace aresdroid;
 
@@ -89,7 +88,6 @@ int main(int argc, char** argv) {
   uint32_t frames = 600;
   std::map<uint32_t, uint32_t> presses;      //frame -> buttons from that frame on
   std::map<uint32_t, std::string> shots;     //frame -> file
-  std::map<uint32_t, std::string> fbDumps;   //frame -> file (--dump-fb, Sapphire docs/83)
   std::map<uint32_t, std::string> dumps;     //frame -> file (--dump-sdram)
   std::map<uint32_t, std::string> vdpDumps;  //frame -> file (--dump-vdp)
   std::map<uint32_t, std::string> saves;     //frame -> state file
@@ -143,9 +141,6 @@ int main(int argc, char** argv) {
     } else if(a == "--press") {
       auto v = next(); auto c = v.find(':');
       presses[(uint32_t)atoi(v.substr(0, c).c_str())] = parseButtons(v.substr(c + 1));
-    } else if(a == "--dump-fb") {
-      std::string v = argv[++i]; auto c = v.find(':');
-      fbDumps[(uint32_t)atoi(v.substr(0, c).c_str())] = v.substr(c + 1);
     } else if(a == "--dump-sdram") {   //--dump-sdram frame:file - the 32X's 256 KB SDRAM, big-endian
       auto v = next(); auto c = v.find(':');
       dumps[(uint32_t)atoi(v.substr(0, c).c_str())] = v.substr(c + 1);
@@ -234,21 +229,15 @@ int main(int argc, char** argv) {
         printf("frame %u: SDRAM dump %s\n", f, it->second.c_str());
       }
     }
-    if(auto it = fbDumps.find(f); it != fbDumps.end()) {
-      static uint16_t fb[65536], bb[65536], cr[256], ms[4];
-      session.fbDump(fb, bb, cr, ms);
-      if(FILE* fp = fopen(it->second.c_str(), "wb")) { fwrite(fb, 2, 65536, fp); fwrite(bb, 2, 65536, fp); fwrite(cr, 2, 256, fp); fwrite(ms, 2, 4, fp); fclose(fp); }
-      printf("frame %u: FB dump %s mode %u prio %u\n", f, it->second.c_str(), ms[0], ms[2]);
-    }
     if(auto it = vdpDumps.find(f); it != vdpDumps.end()) {
-      static uint16_t vr[65536], cr[64], vs[40], rg[16];
-      session.vdpDump(vr, cr, vs, rg);
-      if(FILE* fp = fopen(it->second.c_str(), "wb")) { fwrite(vr, 2, 65536, fp); fwrite(cr, 2, 64, fp); fwrite(vs, 2, 40, fp); fwrite(rg, 2, 16, fp); fclose(fp); }
+      static uint16_t vr[65536], cr[64], vs[40];
+      session.vdpDump(vr, cr, vs);
+      if(FILE* fp = fopen(it->second.c_str(), "wb")) { fwrite(vr, 2, 65536, fp); fwrite(cr, 2, 64, fp); fwrite(vs, 2, 40, fp); fclose(fp); }
       printf("frame %u: VDP dump %s comm6 %04X\n", f, it->second.c_str(), session.comm(3));
     }
     if(auto it = shots.find(f); it != shots.end()) {
       writePPM(it->second, frame);
-      printf("frame %u: screenshot %s (%ux%u, aspect %.3f) comm6 %04X eng %ld\n", f, it->second.c_str(), frame.width, frame.height, frame.aspect, session.comm(3), ares_sapx_frame);
+      printf("frame %u: screenshot %s (%ux%u, aspect %.3f) comm6 %04X\n", f, it->second.c_str(), frame.width, frame.height, frame.aspect, session.comm(3));
     }
 
     if(f % 60 == 59) {

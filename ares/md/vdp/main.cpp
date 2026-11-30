@@ -105,55 +105,6 @@ template<bool _h40> auto VDP::htick() -> void {
 }
 
 auto VDP::vtick() -> void {
-  { //(DIAG, Sapphire CD32X docs/90: ARES_VLATE=<from frame> - the V interrupt still not taken in the picture: PC, mask)
-    static s64 from = getenv("ARES_VLATE") ? atoll(getenv("ARES_VLATE")) : -1;
-    if(from >= 0 && (s64)diagFrames >= from && irq.vblank.pending && irq.vblank.enable && vcounter() < 224)
-      fprintf(stderr, "vlate frame %llu line %u pc %06x i %u\n", (unsigned long long)diagFrames, (u32)vcounter(), (u32)cpu.r.pc, (u32)cpu.r.i);
-  }
-  { //(DIAG, Sapphire docs/103: ARES_PCTRACE=<from>:<to> - each line: the 68000's, the master's and the slave's PC, and the 32X's shown buffer)
-    static s64 tf = -2, tt = -1;
-    if(tf == -2) { tf = -1; if(auto e = getenv("ARES_PCTRACE")) sscanf(e, "%lld:%lld", (long long*)&tf, (long long*)&tt); }
-    if(tf >= 0 && (s64)diagFrames >= tf && (s64)diagFrames < tt)
-      fprintf(stderr, "pct %llu %u %06x %08x %08x %u\n", (unsigned long long)diagFrames, (u32)vcounter(), (u32)cpu.r.pc & 0xFFFFFF, m32x.shm.regs.PC, m32x.shs.regs.PC, (u32)m32x.vdp.framebufferActive);
-  }
-  { //(DIAG, Sapphire docs/103: ARES_PCHIST=<from>:<to> - the 68000's PC each line, counted in 16-byte bins; printed at <to>)
-    static s64 hf = -2, ht = -1; static u32 *hb = nullptr;
-    if(hf == -2) { hf = -1; if(auto e = getenv("ARES_PCHIST")) { sscanf(e, "%lld:%lld", (long long*)&hf, (long long*)&ht); hb = new u32[0x100000](); } }
-    if(hf >= 0 && (s64)diagFrames >= hf) {
-      static u32 *hm = new u32[0x80000](), *hs = new u32[0x80000]();   //(SH2: ROM 0x02xxxxxx in bins 0-0x3FFFF, SDRAM 0x06xxxxxx from 0x40000)
-      auto key = [](u32 pc) -> u32 { pc &= 0x0FFFFFFF; return (pc >> 24) == 6 ? 0x40000 + ((pc & 0x3FFFF) >> 4) : (pc >> 24) == 2 ? (pc & 0x3FFFFF) >> 4 : 0x7FFFF; };
-      static u32 plo = 0, phi = 0, pinit = 0; static u32 *hp = new u32[0x80000]();   //(ARES_PRWIN=<lo>:<hi>: the master's PR while its PC is in [lo, hi))
-      if(!pinit) { pinit = 1; if(auto e = getenv("ARES_PRWIN")) sscanf(e, "%x:%x", &plo, &phi); }
-      if((s64)diagFrames < ht) { hb[(cpu.r.pc & 0xFFFFFF) >> 4]++; hm[key(m32x.shm.regs.PC)]++; hs[key(m32x.shs.regs.PC)]++;
-        const u32 mpc = m32x.shm.regs.PC & 0x0FFFFFFF; if(mpc >= plo && mpc < phi) hp[key(m32x.shm.regs.PR)]++; }
-      else { for(u32 i = 0; i < 0x100000; i++) if(hb[i]) fprintf(stderr, "pchist %06x %u\n", i << 4, hb[i]);
-        for(u32 i = 0; i < 0x80000; i++) { u32 a = i >= 0x40000 ? 0x06000000 + ((i - 0x40000) << 4) : 0x02000000 + (i << 4);
-          if(hm[i]) fprintf(stderr, "shmhist %08x %u\n", a, hm[i]); if(hs[i]) fprintf(stderr, "shshist %08x %u\n", a, hs[i]);
-          if(hp[i]) fprintf(stderr, "prhist %08x %u\n", a, hp[i]); }
-        hf = -1; }
-    }
-  }
-  { //(DIAG, Sapphire CD32X docs/89: ARES_PCWIN=<lo>:<hi>:<from frame> - the lines of the picture the 68000 spent in [lo, hi))
-    static s64 lo = -1, hi = -1, from = -1; static s32 first = -1, last = -1, n = 0; static u32 fpc = 0, fsp = 0, fi = 0;
-    if(lo < 0 && getenv("ARES_PCWIN")) sscanf(getenv("ARES_PCWIN"), "%llx:%llx:%lld", (long long*)&lo, (long long*)&hi, (long long*)&from);
-    if(lo >= 0 && (s64)diagFrames >= from) {
-      u32 l = vcounter(), pc = cpu.r.pc;
-      if(l < 224 && pc >= lo && pc < hi) { if(first < 0) { first = l; fpc = pc; fsp = cpu.r.a[7]; fi = cpu.r.i; } last = l; n++; }
-      if(l == 224 && first >= 0) { fprintf(stderr, "pcwin frame %llu lines %d-%d n %d pc %06x sp %06x i %u code %04x %04x %04x %04x ret %04x%04x\n", (unsigned long long)diagFrames, first, last, n, fpc, fsp, fi, (u32)cpu.ram[((fpc-4)>>1)&0x7fff], (u32)cpu.ram[((fpc-2)>>1)&0x7fff], (u32)cpu.ram[(fpc>>1)&0x7fff], (u32)cpu.ram[((fpc+2)>>1)&0x7fff], (u32)cpu.ram[(fsp>>1)&0x7fff], (u32)cpu.ram[((fsp+2)>>1)&0x7fff]); first = last = -1; n = 0; }
-    }
-  }
-  { //(DIAG, Sapphire CD32X docs/89: ARES_HINT_LOG=<from frame> - an H interrupt not taken for 4+ lines (seen before this line raises its own): the 68000's PC and mask)
-    static s64 from = getenv("ARES_HINT_LOG") ? atoll(getenv("ARES_HINT_LOG")) : -1;
-    static u32 held = 0;
-    if(from >= 0 && (s64)diagFrames >= from) {
-      if(irq.hblank.pending && irq.hblank.enable) {
-        held++;
-        if(held == 4 || (held > 4 && (held & 7) == 0))
-          fprintf(stderr, "hint held frame %llu line %u lines %u pc %06x i %u sp %06x\n", (unsigned long long)diagFrames,
-                  (u32)vcounter(), held, (u32)cpu.r.pc, (u32)cpu.r.i, (u32)cpu.r.a[7]);
-      } else held = 0;
-    }
-  }
   if(vblank()) {
     irq.hblank.counter = irq.hblank.frequency;
   } else if(irq.hblank.counter-- == 0) {
