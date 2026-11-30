@@ -127,6 +127,9 @@ struct EverDrivePro : Interface {
     //OutRun CD32X (MicroNut99/cannonballcd32x fpga/orfx), built by the owner with Quartus: kit 13 (13 Nov 2026), kit 14 (22 Nov)
     {"16b06e0ec7cb77d7543f09cca1b7fe3945ab8ccec76a882f95a8a66df68be199", "OutRun CD32X's renderer, kit 13", "orfx"},
     {"e2a3494875fe1c34a8486be0937490359874d7a9de461d89b7fc2864a53c884c", "OutRun CD32X's renderer, kit 14 (the picture read ahead)", "orfx"},
+    //Road Rash CD32X (MicroNut99/RoadRash32X_CD32X fpga/rrfx), built by the owner with Quartus: 23 Nov 2026 (v199-v203), 28 Nov (v204 on: register 25 bit 7, the lines' checks)
+    {"e953ff5d71497e6fbe4dac57c74f11e26ad1f3247a7adbbc2bc33eb493b199ec", "Road Rash CD32X's renderer, 23 Nov 2026", "rrfx"},
+    {"fa192e40e313afdef331287b9364695c0d23d06ae8b5627606992b4ec90c90b3", "Road Rash CD32X's renderer, 28 Nov 2026 (the lines' checks)", "rrfx"},
   };
   static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "ordbg", "orfx", "cartfx-hur", "cartfx-oj", "cartfx-stx",
                                                "cartfx-hur8", "cartfx-oj8", "cartfx-stx8",
