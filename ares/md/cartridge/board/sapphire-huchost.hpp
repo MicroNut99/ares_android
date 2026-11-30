@@ -6,7 +6,16 @@
 //pictures past the count the SH2 writes to register 0xca. The cell store model (sapphire-cells.hpp) reads the same
 //ring. The pad: the SH2 writes registers 0xcd (low byte) and 0xce (high byte) of the libretro mask, as it would the
 //FPGA's pad register. Not the hardware: the FPGA is checked in its own simulations (fpga/huc).
+#if defined(_WIN32)
+//(Windows: no ARES_HUCHOST - the stand-in loads a Linux .so; the board then runs as without it)
+static inline void* dlopen(const char*, int) { return nullptr; }
+static inline void* dlsym(void*, const char*) { return nullptr; }
+static inline const char* dlerror() { return "ARES_HUCHOST: not on Windows"; }
+#define RTLD_NOW 0
+#define RTLD_LOCAL 0
+#else
 #include <dlfcn.h>
+#endif
 extern "C" { extern u64 aresPcmRawSamples; }   //DIAG (docs/54: mcd/pcm.cpp)
 struct SapphireHuc {
   static constexpr u32 Ring = 0x1f0000 / 4;   //(entries)

@@ -957,7 +957,9 @@ struct EverDrivePro : Interface {
   auto mxStop() -> void {
     if(mx.to) fclose(mx.to);
     if(mx.from) fclose(mx.from);
+#if !defined(_WIN32)
     if(mx.pid > 0) { ::kill(mx.pid, SIGTERM); ::waitpid(mx.pid, nullptr, 0); }
+#endif
     mx.to = mx.from = nullptr; mx.pid = 0;
   }
   auto mxStart() -> void {
@@ -965,6 +967,9 @@ struct EverDrivePro : Interface {
     mx.on = true; mx.front = 3; mx.wbuf = 0; mx.frames = 0; mx.frontFrame = 0;
     const char* ref = getenv("MMX_REF");
     if(!ref) { print("[EverDrive PRO] mmx: MMX_REF is not set - the SNES does not run (no pictures)\n"); mx.dead = true; return; }
+#if defined(_WIN32)
+    print("[EverDrive PRO] mmx: MMX_REF's process is not started on Windows (Linux only) - the SNES does not run\n"); mx.dead = true; return;
+#else
     //the ROM as the cart holds it: banks 16-19, the even byte a word's high half
     string rom = {Path::temporary(), "mmx_rom_", (u32)getpid(), ".sfc"};
     if(FILE* f = fopen(rom, "wb")) {
@@ -983,6 +988,7 @@ struct EverDrivePro : Interface {
     close(a[0]); close(b[1]);
     mx.pid = pid; mx.to = fdopen(a[1], "wb"); mx.from = fdopen(b[0], "rb");
     print("[EverDrive PRO] mmx: the SNES started (", ref, ")\n");
+#endif
   }
   auto mxRunFrame() -> void {               //one SNES frame: its picture to a buffer neither the newest nor the locked one
     if(!mx.to || mx.dead) return;
