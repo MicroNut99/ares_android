@@ -611,7 +611,11 @@ struct EverDrivePro : Interface {
   //0x3E0000-0x3FFFFF are the engine's, answered by its reference model (board/cartfx/cartfx.c: the C the engine was
   //checked against in Verilator, word for word).
   //Its time: a GO keeps the engine busy for the model's estimate of cfx_core.sv (cfx_t est) x CARTFX_SPEED percent
-  //(120 by default: the console's own cart reads slow it), and the words sent meanwhile wait in the cart's queue
+  //(110 by default since 29 Nov 2026: CFXTEST 4 with Hurrican's v4 core on the console took 0.88-0.93 of the estimate
+  //x 120, the default before), an UPLOAD (PSRAM -> SRAM) for CARTFX_UPLOAD_NS a word (125 by default: CFXTEST 4's
+  //check 3, 4.1 ms more for its 32,768 words on the console; the model copies at once); the SH2's reads of the window
+  //cost what ARES_32X_TIMING=everdrive gives a cart read (CFXTEST 4's copy out of it: 38.0 / 36.6 / 31.2 ms with word /
+  //long / cached reads, the console 38.1 / 36.2 / 28.3 - README-CD32X.md), and the words sent meanwhile wait in the cart's queue
   //(1,024 words, FULL from 768), so SHOW takes effect when the cart's would. Traps ("[cartfx TRAP]"): words lost to a
   //full queue; the 68000 writing the cart while the engine composes (it reads the PSRAM then). Its SRAM starts with a
   //pattern, as the cart's starts with garbage. CARTFX_TRACE=1 prints each GO. Not modelled: the save state, the
@@ -636,7 +640,7 @@ struct EverDrivePro : Interface {
     return a & 1 ? (u8)w.byte(0) : (u8)w.byte(1);
   }
   static auto cfxPercent() -> u64 {
-    static u64 p = [] { auto e = getenv("CARTFX_SPEED"); return e && atoi(e) > 0 ? (u64)atoi(e) : (u64)120; }();
+    static u64 p = [] { auto e = getenv("CARTFX_SPEED"); return e && atoi(e) > 0 ? (u64)atoi(e) : (u64)110; }();
     return p;
   }
   auto cfxReset() -> void {
@@ -651,7 +655,13 @@ struct EverDrivePro : Interface {
   auto cfxFeed(u16 w, u64 start) -> void {
     u16 frames = cfx.cnt[1];
     uint16_t v;
+    //an UPLOAD's last word: the engine copies its words from the PSRAM to the SRAM before it takes another
+    bool upload = cfx.ncmd == 5 && cfx.need == 6 && (cfx.cmd[0] >> 10 & 15) == CFX_OP_UPLOAD && !(w & CFX_START);
     cfx_read(&cfx, CFX_CMD_BASE + 2u * w, &v);
+    if(upload) {
+      static u64 ns = [] { auto e = getenv("CARTFX_UPLOAD_NS"); return e ? (u64)atoi(e) : (u64)125; }();
+      cfxBusy = start + (u64)(w & 0x1fff) * ns;
+    }
     if(cfx.cnt[1] != frames) {
       u64 clocks = (u64)cfx.est * cfxPercent() / 100;
       cfx.cnt[4] = (u16)min<u64>(clocks / 64, 0xffff);
