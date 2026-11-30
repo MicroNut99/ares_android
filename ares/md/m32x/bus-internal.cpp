@@ -57,8 +57,7 @@ auto M32X::readInternal(n1 upper, n1 lower, n32 address, n16 data) -> n16 {
     stats.cartRead++;
     {
       bool second = (shm.active() ? shm.longHalf : shs.longHalf) == 2;
-      u32 extra = timing.board && cartridge.child ? cartridge.child->sh2ReadExtra16((n24)(address & 0x3fffff), shm.active() ? shm.inFill : shs.inFill) : 0;
-      busCharge((second ? timing.cartRead2 : timing.cartRead) + extra, timing.holdCart ? timing.holdCart + extra : 0);
+      busCharge(second ? timing.cartRead2 : timing.cartRead, timing.holdCart);
     }
     return cartridge.child->read(upper, lower, address, data);
   }
@@ -147,13 +146,25 @@ auto M32X::loadTiming() -> void {
   //cgap = 4 clocks of its last), else half of cont=1's random-moment wait (cmul 0.5): fitted to Hurrican's
   //B1 benchmark on the console (effects 31.6-36.2 ms, backgrounds 84.6-85.1 ms; ares 34.4-35.3 and 85.4-86.1)
   //with the probe's shared-bus lines kept (README-CD32X.md "Calibration against the games").  div=39: the
-  //SH-2's division unit (Hitachi SH7604 manual), a DIVU read during a division waits for it.  board=1 (29 Nov 2026):
-  //the cart's board adds its own read cost - the Mega EverDrive PRO's cartfx window, from CFXTEST 4 on the console
-  //(README-CD32X.md "Hurrican CD32X's cart core on the console against ares").
+  //SH-2's division unit (Hitachi SH7604 manual), a DIVU read during a division waits for it.
   if(!strcmp(env, "console")) env = "fetch=1,cpu=1,mulp=2,lalt=1,"
     "cart=7.6,cart2=8.3,cfill=1.8,sdr=9.7,sdr2=0,sdw=0.5,fill=10.3,"
     "fbr=6.7,fbw=0.5,fifo=4,drain=5,io=2.5,iow=1.9,vdpr=6.6,vfill=1,vfillw=3.06,"
-    "cont=3,cgap=4,cmul=0.5,arb=2.4,hcart=6,hsdr=9.7,hwr=1.5,div=39,board=1";
+    "cont=3,cgap=4,cmul=0.5,arb=2.4,hcart=6,hsdr=9.7,hwr=1.5,div=39";
+  //"everdrive" (29 Nov 2026): the SH2 timing of the owner's console with the Mega EverDrive PRO's FPGA core serving the
+  //cart (MicroNut99/SuperTurrican32X_MD-FX docs/16).  Fitted to that console's own copy times, read from every frame of
+  //its videos (the program's timing line, WDT counts of 0.356 ms):
+  //  a whole 8-bit picture (28,672 cart words, cache lines primed), the slave SH2 idle off the shared bus (V07-V12):
+  //    console 19.3 ms (18-19 shown, 5,000+ pictures) - here 19.5 (17.2 with "console")
+  //  the same with the slave reading uncached SDRAM in a tight loop (V01-V06): console ~22.5 ms (19-24 shown) - here 22.5
+  //  the game's start (logos, title), second by second: within ~10 %
+  //So the EverDrive's cart reads are ~20 % slower than the probe's cart (cart 9.2 / 10 / cfill 2.2 for 7.6 / 8.3 / 1.8),
+  //and an SDRAM read of the other SH2 holds the bus less than the probe's figure (hsdr 6 for 9.7).  The shared bus as the
+  //probe measured its turns (cont=2).
+  if(!strcmp(env, "everdrive")) env = "fetch=1,cpu=1,mulp=2,lalt=1,"
+    "cart=9.2,cart2=10,cfill=2.2,sdr=9.7,sdr2=0,sdw=0.5,fill=10.3,"
+    "fbr=6.7,fbw=0.5,fifo=4,drain=5,io=2.5,iow=1.9,vdpr=6.6,vfill=1,vfillw=3.06,"
+    "cont=2,arb=2.4,hcart=6,hsdr=6,hwr=1.5,div=39";
   for(const char* p = env; *p;) {
     char key[16] = {};
     u32 n = 0;
@@ -194,7 +205,6 @@ auto M32X::loadTiming() -> void {
     if(k == "hwr") timing.holdWrite = v16;
     if(k == "vfill") timing.vdpFill = v;
     if(k == "vfillw") timing.vdpFillWord = v16;
-    if(k == "board") timing.board = v;
     auto& it = SH2::insnTiming;     //the SH-2's instruction timings (timing.hpp, cd32x-timing 20 Oct 2026)
     if(k == "cpu") it.enabled = v;
     if(k == "br") it.branch = v;

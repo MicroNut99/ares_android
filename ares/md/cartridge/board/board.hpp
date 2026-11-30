@@ -24,10 +24,6 @@ struct Interface {
   //an SH2 read of the cart while the 68000 holds RV = 1: a real cartridge is held off by the 32X until
   //RV = 0; a board that answers the SH2 anyway, with garbage, returns true (the Mega EverDrive PRO)
   virtual auto answersDuringRV() -> bool { return false; }
-  //an SH2 read of the cart (address: the cart's byte address, 0-0x3FFFFF; fill: part of a cache line fill) with the
-  //32X's console timing on ("board" in ARES_32X_TIMING): the clocks x 16 this board adds to the 32X's cart read cost
-  //(the Mega EverDrive PRO's cartfx window: CFXTEST 4 on the console, README-CD32X.md)
-  virtual auto sh2ReadExtra16(n24 address, bool fill) -> u32 { return 0; }
   virtual auto vblank(bool line) -> void {}
   virtual auto hblank(bool line) -> void {}
   virtual auto power(bool reset) -> void {}

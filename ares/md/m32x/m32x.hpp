@@ -301,7 +301,6 @@ struct M32X {
     u32 holdWrite = 0;        //x16: the same for a write (SDRAM, frame buffer, registers)
     u32 vdpFill = 0;          //1: the VDP fill's busy time runs on the master's clock only (upstream: on both SH2s, so twice as fast)
     u32 vdpFillWord = 3 * 16; //x16: the fill's clocks per word (with vdpFill; upstream's 7 + 3 a word)
-    u32 board = 0;            //1: the cart's board adds its own cost to an SH2 cart read (Board::sh2ReadExtra16)
     u64 fifoEnd = 0;          //x16: the time the FIFO is empty
   } timing;
   auto loadTiming() -> void;
