@@ -237,6 +237,14 @@ target_sources(ares PRIVATE ${_dracx_src})
 set_source_files_properties(${_dracx_src} TARGET_DIRECTORY ares PROPERTIES LANGUAGE CXX
     COMPILE_DEFINITIONS TRACECHECK SKIP_UNITY_BUILD_INCLUSION ON)
 
+# CD32X cart compositor (CD32X-BootCamp cartfx/, fpga-cartfx branch): the 'cartfx-hur' / 'cartfx-oj' / 'cartfx-stx'
+# configurations' reference model (model/cartfx.c, the C the engine was checked against in Verilator), compiled as C++
+set(_cartfx_src ${CMAKE_CURRENT_SOURCE_DIR}/cartridge/board/cartfx/cartfx.c)
+target_sources(ares PRIVATE ${_cartfx_src})
+# (no precompiled ares.hpp for it: the model has its own s13(), ares/types.hpp a type of that name - the Windows build)
+set_source_files_properties(${_cartfx_src} TARGET_DIRECTORY ares PROPERTIES LANGUAGE CXX SKIP_UNITY_BUILD_INCLUSION ON
+    SKIP_PRECOMPILE_HEADERS ON)
+
 # Gate of Thunder CD32X (docs/37): the Mega EverDrive PRO's 'gotx' model - the same machine with GoT's timer
 # (tools/m2host/gotm.c), each file through a wrapper that puts it in namespace gotx (its models share dracx's names)
 set(_gotx ${CMAKE_CURRENT_SOURCE_DIR}/cartridge/board/gotx)
@@ -245,3 +253,17 @@ set(_gotx_src ${_gotx}/gx_gotm.cpp ${_gotx}/gx_huc_rt.cpp ${_gotx}/gx_interp.cpp
 target_sources(ares PRIVATE ${_gotx_src})
 set_source_files_properties(${_gotx_src} TARGET_DIRECTORY ares PROPERTIES
     COMPILE_DEFINITIONS TRACECHECK SKIP_UNITY_BUILD_INCLUSION ON)
+
+# Super Hang-On CD32X FX: the 'shfx' model - the arcade's main 68000 and video (the repo's host/shangon_ref.cpp as a
+# library, tools/ares/sync_model.sh) with Musashi (MIT) for its 68000
+set(_shfx ${CMAKE_CURRENT_SOURCE_DIR}/cartridge/board/shfx)
+set(_shfx_c ${_shfx}/musashi/m68kcpu.c ${_shfx}/musashi/m68kops.c ${_shfx}/musashi/m68kdasm.c ${_shfx}/musashi/softfloat/softfloat.c ${_shfx}/z80/z80.c ${_shfx}/snd.c)
+set(_shfx_cpp ${_shfx}/sh_board.cpp ${_shfx}/sh_sound.cpp)
+target_sources(ares PRIVATE ${_shfx_c} ${_shfx_cpp})
+set_source_files_properties(${_shfx_c} TARGET_DIRECTORY ares PROPERTIES LANGUAGE C
+    COMPILE_DEFINITIONS "MUSASHI_CNF=\"shconf.h\"" INCLUDE_DIRECTORIES "${_shfx};${_shfx}/musashi;${_shfx}/z80"
+    SKIP_UNITY_BUILD_INCLUSION ON SKIP_PRECOMPILE_HEADERS ON)
+set_source_files_properties(${_shfx_cpp} TARGET_DIRECTORY ares PROPERTIES
+    COMPILE_DEFINITIONS "SHB_LIBRARY;MUSASHI_CNF=\"shconf.h\"" INCLUDE_DIRECTORIES "${_shfx};${_shfx}/musashi;${_shfx}/z80"
+    SKIP_UNITY_BUILD_INCLUSION ON SKIP_PRECOMPILE_HEADERS ON)
+

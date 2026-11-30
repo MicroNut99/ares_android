@@ -102,7 +102,7 @@ it models what the configuration is.
 | none | the built-in SSF mapper, as before |
 | krikzz's `map_ssf` (sha256 `00bb72f4...`; also what Quartus 25.1 Lite builds from his sources, byte for byte) | the SSF mapper - the same run, picture for picture (checked: Metal Slug v46, frame 2400 identical with and without it) |
 | krikzz's `map_smd`, `map_smd_cd`, `map_svp`, `map_mcd`, `SE` | recognised, not modelled: a warning, and ares runs the SSF mapper (the console would run that file) |
-| one of our own, with a `mega-pro.rbf.ares` beside it (one line: the model's name) | that model, when this build has it; otherwise the warning. Models so far: `ssf` |
+| one of our own, with a `mega-pro.rbf.ares` beside it (one line: the model's name) | that model, when this build has it; otherwise the warning. Models so far: `ssf`, `dracx` (Dracula X CD32X), `gotx` (Gate of Thunder CD32X) |
 | anything else | the warning; the SSF mapper |
 
 The log says what it found: `[EverDrive PRO] mega-pro.rbf: krikzz map_ssf (the extended SSF mapper) (sha256
@@ -110,17 +110,112 @@ The log says what it found: `[EverDrive PRO] mega-pro.rbf: krikzz map_ssf (the e
 adds an engine to the cart adds its model to `ares/md/cartridge/board/everdrive-pro.cpp` (`rbfModels`) on a
 branch, with the console's word on it - a green ares run is never a console pass.
 
-**U-R-R's engine (in main since v1.7; engine version 3 since v1.8).** U-R-R (MicroNut99/rev32xcd, `cartridge/`) is a plain 32X cartridge
+### MD+: the music from the SD card (v1.12 registers, v1.13 sound; 24 Nov 2026)
+
+krikzz's MD+ (`mapper/lib_base/mdp.sv`, in every EverDrive PRO core built with `MDP_ON`, `map_ssf` among them) plays
+CD audio tracks from the SD card. ares models it on the EverDrive PRO cart type, as the console does:
+
+| | |
+|---|---|
+| **On** | A `.cue` with the game's name beside its ROM (`OutRun_MD+_v33.32X` + `OutRun_MD+_v33.cue`), as the EverDrive's OS turns MD+ on for a ROM with one. The `.cue`'s tracks: BINARY (raw CD audio, 44.1 kHz 16-bit stereo) or WAVE, one file for the disc or one a track. `ARES_MDP_CUE=<file>` names another `.cue`; `ARES_MDPLUS=1` turns the registers on without one (nothing to play); `ARES_MDP=0` turns MD+ off. |
+| **Registers** (cart addresses; the core compares `addr[21:0]` on the cart's `/CE`) | `0x03F7FA` = `0xCD54` opens them (any other value closes). `0x03F7F6` / `0x03F7F8` read `0x5241` `0x5445` ("RATE") while open. `0x03F7FE`: a command; reads `0xFFFF` while one runs, a second is held behind it. |
+| **Commands** | `0x11tt` play track tt once, `0x12tt` play track tt repeated, `0x13xx` stop. |
+| **On a 32X** | the 68000's writes to the cart's first 512 KB with RV = 1 reach the registers (the console, OutRun V33, 23 Nov 2026); the cart's memory takes none of them but `0x03F7F6`-`0x03F7FF`. |
+| **Log** | `ARES_MDP_LOG=1`: every register access and command. `ARES_W0_LOG=1`: every 68000 write to the cart's first 512 KB with the 32X on. |
+
+Guessed, not measured: how long a command takes (ares: to the next frame) and the volume (full scale). With a Sega
+CD booted from its disc the cart answers at `0x400000`, so MD+ would be at `0x43F7FA` - untested on the console and
+not modelled. A green ares run is never a console pass.
+
+### Error traps and injected faults (11 Nov 2026)
+
+ares answers every read at once, has no address glitches, loses no word on the bus and has no MCU taking the cart's
+memory over USB. The console has all of these. So the models **trap** what the real hardware would get wrong and can
+**inject** the console's faults, to exercise a game's handling of them. A green ares run is never a console pass;
+a run with no trap and with the faults handled is the least to ask before a console run.
+
+| Trap / fault | Where | What it catches or does | Fatal (`stop`) |
+|---|---|---|---|
+| `ARES_ORFX_TRAP=log\|stop\|off` | board/orfx/orfx_board.h (OutRun CD32X's renderer, model `orfx`) | the traps below: one line each (the first 20 of a kind), a count at the end; `stop` ends the run at the first fatal one (exit code 77) | |
+| WORD_WHILE_BUSY | orfx | a command word or SYNC while the core draws: the real core queues 1024 and applies them after the frame; the model would at once - the game must wait for idle | yes |
+| SEQ_GAP | orfx | a word lost (same A17 as the last word, another address): the core ignores the rest of the unit; the game must send it again | no |
+| SEQ_DUP | orfx | a word read twice (same A17 and address): dropped | no |
+| UNIT_WRONG | orfx | a unit's CHECK wrong (sum or count) or its GO refused: none of its writes are made (they wait for a right CHECK) | no |
+| NOT_ON | orfx | a command word before the core's key (after a console reset the core is off) | yes |
+| BAD_OP / DATA_OVERRUN | orfx | in step: an unknown command, a SELECT of no memory, DATA with nothing selected or past the memory's end | yes (no with faults injected) |
+| SHOW_DRAWING / READ_DRAWING | orfx | the buffer being drawn shown, or its picture or colours read | yes |
+| SLOW / STUCK | orfx | a frame over 33 ms / 500 ms of the core's time | no / yes |
+| RUNAWAY | orfx | a sprite line reading over 1024 words (garbage sprite data: seconds of drawing) | yes |
+| SLOTS | orfx | more than 253 colours in a frame | no |
+| ROM1_READ | everdrive-pro.cpp, orfx | the console read banks 16-30 while the core is on (the core's PSRAM: on the console the answer is the core's bus) | yes |
+| `ARES_ORFX_FAULT=dup=N,gap=N,pair=N,slow=K,hang=F,pic=N,st=N` | orfx | inject: a word in N read twice / lost / two in a row lost (A17 then looks right: only the CHECK's count catches it); the core K times slower; the core hangs after F frames; `pic`: 1 read in N of the picture, its colours or its line table arrives as another word (the console's blinking pixels, OutRun run 11: the V9 disc counts them - `E<n>/<m>` - and reads the picture again); `st`: a status word with a bit wrong (the game reads those until two reads agree). The words given wrong are counted at the end | |
+| `ARES_ORFX_FAULT=tile=N,gfx=1` | orfx | inject into the memories only the core reads (no check on the bus sees them): `tile`: every N frames one bit of the core's tile RAM turns over; `gfx`: one bit of its copy of the graphics is wrong from the start. OutRun's V11 disc asks the core (kit 13: `SUM`, status bit 6, words 16-18) for the sum of a page of tile RAM every 8th picture and of the graphics before the first one, compares with its own and sends a wrong page again: its lower status row ends in `K`, or in `!` with `GFX <the core's>/<the game's> TILE <pages> P<last>` above every other second. The sums asked are counted at the end | |
+| `ARES_ORFX_KIT=12` (`11`, `10`) | orfx | the core as an older kit had it: 12 no SUM (status bit 6 clear; a SUM word is a BAD_OP trap), 11 nor the picture's sum (bit 5), 10 nor run-length pictures (bit 3). What a disc meets when an old mega-pro.rbf is still on the SD card: OutRun's console run of 13 Nov was a V12 disc on a kit 10 core, and `=10` gives its screen to the character (`PL35840`, no `K`); the V13 disc says `OLD FPGA CORE ON SD` | |
+| `ARES_EDP_USB=period=P,len=L,at=A,chip=C` | everdrive-pro.cpp (any model) | inject a USB read of the cart's memory (edlink memrd): every P ms, L bytes from MCU address A on PSRAM chip C (0: banks 0-15, 1: banks 16-31), ~1 byte a us; a console read of that chip meanwhile gets the word at the MCU's address, as krikzz's mem_ctrl does. `[edp usb]` lines, a count at the end | |
+| `ARES_32X_TRAP=1` | md/m32x (`m32xTrap`) | an SH2 access to the VDP registers, frame buffer or palette while FM = 0, a 68000 one while FM = 1 (the console makes the SH2 wait there; ares let it through) | |
+| chip 1 is the engine's | everdrive-pro.cpp (dracx, gotx) | a console read of banks 16-30 once DraculaX's engine is on | |
+| `DRACX_FEEDLOG=<file>` | everdrive-pro.cpp | every sector DraculaX's core asks for and gets, in order | |
+| `ARES_RV_GARBAGE=1`, `ARES_RV_LOG=1` | everdrive-pro.cpp | an SH2 read of the cart while RV = 1: the EverDrive's answer (garbage) for every cart / which SH2 read where | |
+
+**What ares cannot trap at all: the pins.** ares' memories are ideal: a write lands where the model says. On the
+console a core that shares the EverDrive's SRAM with the console must never let the SRAM's address change while its
+WE is on (OutRun CD32X kit 9: stray tiles in tile RAM and specks in the picture, never seen here). That trap lives
+in the core's Verilator bench (CannonballCD32X `fpga/orfx/sim/tb_orfx.cpp`, "TRAP SRAM"); a core is not ready for
+the console until its bench has the memories' own rules as traps and counts none. The whole report:
+[README-FPGA-FINDINGS.md](README-FPGA-FINDINGS.md) section 7.
+**And the bus between two readers.** ares gives every read the right word. On the console both SH2s read the cart
+over one bus, and a core whose answer follows the address pins loses it the moment the address moves on to the
+other SH2's read - OutRun CD32X run 11: single words of the picture wrong for a frame, in fixed places. The trap
+is the bench's again ("TRAP HOLD": the address moves on 40-100 ns before the data is taken; the answer must not
+change), the cure a registered answer held 80 ns, and the game's own check of what it read (section 7, item 7).
+`ARES_ORFX_FAULT=pic=N` gives wrong words on purpose to exercise that check.
+
+**The trap ares cannot have, and what replaces it:** the USB side taking the cart's memory during a run. It froze
+DraculaX CD32X v14-v25 (MicroNut99/DraculaX_32X docs/177-178): the MCU's address and OE replace the console's on the
+chip, nothing waits, nothing is told. `ARES_EDP_USB` shows what a game does when it happens; on the console, OutRun's
+renderer core counts the MCU's accesses of the cart's memory while it is on (`fpga/orfx`, debug registers 80-95, word
+15 bits 11-0; `or_poll.py` prints "MCU MEMORY ACCESSES" when any). The rule for every kit: **during a run the USB side
+reads only the status page (0x1830000), never 0x0000000-0x17FFFFF.**
+
+**PC Engine CD cores: `dracx` and `gotx` (12 Nov 2026).** Dracula X CD32X (MicroNut99/DraculaX_32X) and Gate of
+Thunder CD32X (MicroNut99/Gate-of-Thunder_CD32X) run a whole PC Engine CD on the cart. Both boot and play on the
+console. ares models each with the port's own C machine (`ares/md/cartridge/board/dracx/`, `gotx/`), chosen by a
+`mega-pro.rbf.ares` naming it. Their **error traps** print `[dracx TRAP]` / `[gotx TRAP]` when a run does what the
+console's cart would not serve, and `ARES_32X_TRAP=1` prints the 32X accesses the console makes an SH2 wait for.
+The list, what ares still cannot show, and the checks for a new PC Engine CD core are in
+[README-FPGA-FINDINGS.md](README-FPGA-FINDINGS.md) section 6. `scripts/cd32x-pce-trap-test.py` makes a launcher that
+fires the chip 1 traps (no game data).
+
+**The CD32X cart compositor, `cartfx` (in main since v1.11, 16 Nov 2026; before that on the branch `fpga-cartfx`).** One engine for Hurrican,
+Jazz Jackrabbit REV and SuperTux REV (CD32X-BootCamp `cartfx/`: the specification and reference model in
+`model/`, the engine beside krikzz's unchanged `map_ssf`, three builds). ares knows the `.rbf` files by their
+SHA-256 (`cartfx/quartus/RBF_SHA256.txt`; models `cartfx-hur`, `cartfx-oj`, `cartfx-stx`) and answers with the
+reference model (`ares/md/cartridge/board/cartfx/`): krikzz's mapper until the key, then SH2 reads of cart
+0x3E0000-0x3FFFFF are the engine's. Its time: after a GO the engine is busy for the model's estimate of the engine's
+own time (within 0-20 % of the Verilog alone) x `CARTFX_SPEED` percent (120 by default), and the words sent
+meanwhile wait in the cart's queue, so a SHOW takes effect when the cart's would. Traps `[cartfx TRAP]`: words lost
+to a full queue; the 68000 writing the cart while the engine composes. `CARTFX_TRACE=1` prints each GO. A `SEGA SSF` 32X ROM goes into the EverDrive without a disc too (`--machine 32x --ramcart-type everdrive`),
+with the `mega-pro.rbf` from its folder - so the engine's console test runs as on the console:
+`ares-headless --game CFXTEST.32X --machine 32x --ramcart-type everdrive --ramcart ed.ram --frames 3600` (BootCamp
+`cartfx/test`). The scheduler keeps the time it takes off the threads, in nanoseconds (`Scheduler::reducedNs()`),
+for the model's clock: a u64 of `Thread::Second` units holds only two seconds. Hurrican's v3 and v4 cores
+(15 Nov 2026; v4 is the one that passes CFXTEST on the console) are known as `cartfx-hur` too: the model answers
+their diagnostic counters 10-14 with 0.
+
+**U-R-R's engine (in main since v1.7; engine version 3 since v1.8; version 5 since 12 Nov 2026; version 6 since 16 Nov 2026).** U-R-R (MicroNut99/rev32xcd, `cartridge/`) is a plain 32X cartridge
 ROM, not a launcher: its `mega-pro.rbf` is krikzz's `map_smd` plus U-R-R's engine, which answers reads of
 the cart's last 32 KB (`0x3F8000-0x3FFFFF`) and draws the game's effects for the Genesis VDP (shockwave
-rings, glow + ripple, spinning lettering). ares models it with the game's own C++ reference model
+rings, glow + ripple, spinning lettering; engine v4: each letter its own motion; engine v5: the solar storms -
+512 particles off the burning stars, storm fronts, flares, a hit counter for the player; engine v6: 16 coloured
+lights - muzzle flash, shots, explosions - summed into plane B). ares models it with the game's own C++ reference model
 (`ares/md/cartridge/board/urr-fx/urr_fx.h`, copied from `cartridge/fpga/model/`; the Verilog matches it bit
 for bit in simulation). It is **on whenever U-R-R's ROM is loaded** (its header title starts `U-R-R`) - as on
 the console with the `.rbf` beside the ROM; `URR_FPGA=0` turns it off (the game then runs as on any other
 cart), `URR_FPGA=1` forces it on for any 32X ROM.
 **Console-proven 8 Nov 2026** (U-R-R v111 with its engine v3.1 `mega-pro.rbf`). Version pairs: U-R-R v109 needs
-engine v2 (ares v1.7), U-R-R v110 on needs engine v3 (ares v1.8 / main); with a lower engine version the game
-falls back to its own 32X effects. The model has no address lines: what the console fix of v3.1 changed (the
+engine v2 (ares v1.7), U-R-R v110 on needs engine v3 (ares v1.8), v120 engine v4, v123 on engine v5 (main since
+12 Nov 2026: the storms, console-proven with U-R-R v124); with a lower engine version the game falls back to its
+own 32X effects for what that engine lacks (no storms, the letters still). The model has no address lines: what the console fix of v3.1 changed (the
 engine decodes A21-A15 only, because the 68000's reads through the 32X's 0x900000 bank window carry A23) is
 in the Verilog only, and the model's answers are the same.
 
@@ -366,6 +461,41 @@ The low-P seconds are high-R seconds in both (console P 29-31 with R 40-57 in st
 The sprites (frame buffer writes) run ~1.5x long on the console: not yet fitted. GoT's `_DR` line (R's parts:
 the cart reads straight, again, the second looks) on the console comes next and goes into this table.
 Without `ARES_32X_TIMING` (headless has no menu) a run has none of the console's costs: GoT's scripts set it now.
+### The FX ports on the console against ares (26 Nov 2026)
+
+Figures read off the owner's console (his videos of the games' own panels, EverDrive PRO, the cart's FPGA core in use)
+next to the same build in `ares-headless` with `ARES_32X_TIMING=console` (v1.5) and the game's cart model. Sources:
+Super Hang-On CD32X FX `docs/13`, `docs/14` (MicroNut99/Super-Hang-On-CD32X-FX); OutRun CD32X
+`fpga/orfx/FINDINGS.md` (MicroNut99/CannonballCD32X, branch `edcd-14mb`, commit `4b7c3c7`). Where a console figure has no
+ares figure beside it, none was recorded.
+
+**What it shows:** ares v1.5 is close for code that runs alone on the master SH2 (OutRun's game tick: within ~10 %).
+It is **too fast whenever both SH2s use the cart bus or the frame buffer at once**: the slave's copy of a picture from
+the cart, the master's stream to the core while the slave copies, a pass over SDRAM and the frame buffer while the
+other SH2 copies. There the console takes **1.3x to 6x** the ares time, and ares' frame rate is no forecast.
+
+| Game, build | What | Console | ares (console timing) | Console / ares |
+|---|---|---|---|---|
+| OutRun V9-V10 | game tick (Cannonball's C, master SH2, mostly SDRAM/cache) | 17-21 ms | 15-19 ms | **~1.1** |
+| OutRun V6 | stream to the core (SEND), master, while the slave copies | 12-23 ms (9.3 ms at 118 words, 23.5 at 2,233) | 11.4 ms | 1.0-2.0 |
+| OutRun V7 | SEND after the register loop (`fx_putn`) | 7.8 ms at 228 words, 15.1 at 2,440: 7 ms fixed + 3.3 us a word | 6.3 ms | 1.2-2.4 |
+| OutRun V7 | game tick once the slave's copy overlaps it | 22-27 ms | 15-19 ms | ~1.4 |
+| OutRun V7-V9 | the race, FPS | **15** | 30 | 0.5 (FPS) |
+| OutRun kit 12/13 | plain pictures: the slave's wait for its copy (W.COPY) | 2.5-5.7 ms | 0.9 ms | **2.8-6.3** |
+| OutRun kit 12/13 | the same scenes, FPS | 19-20 | 30 | 0.65 (FPS) |
+| OutRun V23 | plain pictures (35,840 words) + panel: W.COPY / FPS | 45.2-53.9 ms / 8-9 FPS | - | |
+| OutRun V24 | race, ~1 cart word in 10,000 wrong: FPS | 16 / 12 / 9 | 16 / 12 / 9 with `ARES_ORFX_FAULT=pic=10000` | 1.0 (once the faults are modelled) |
+| OutRun, no core (`ordbg`) | the whole game on the SH2s: race FPS | **6** (118 ms drawing + 17-18 logic; ~340 ns a cart word) | - | |
+| Super Hang-On V21 | race with the picture check (each picture read twice) | FPS 53-60 | FPS 60, copy 11.5 ms | ~1.0-1.1 |
+| Super Hang-On V31-V32 | SH2 road smoothing pass (master, SDRAM + frame buffer, 48 lines; the slave plays the sound) | FX **13-29 ms**, MAX 58-66 ms | FX ~10 ms | **1.3-2.9** |
+| Super Hang-On V36 | the picture copy, run-length (master, cart -> frame buffer, SDRAM loop) | not read yet (panel off on V36/V37) | C 5.0 ms (8.3 before), FPS 60 | |
+| Super Hang-On V23 (lock-up) | panel while frozen | FPS 44, ARC 60, PIC 60 | - | |
+
+What would bring ares closer (none of it done yet): the two SH2s' contention on the cart bus during long copies
+(a whole picture read by one SH2 while the other runs from the cart or SDRAM); the frame buffer's write FIFO when the
+other SH2 also writes; the EverDrive PRO's cart cycle as the core answers it (Super Hang-On FX kit 17-19 answer each
+read in the cycle the 68000 bus allows; ares answers at once). Until then, for an FX port: **plan with the console's
+column**, and treat an ares FPS for a scene with a long copy as an upper bound.
 
 ### Build commands
 
