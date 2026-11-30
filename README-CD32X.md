@@ -310,6 +310,7 @@ rate mixes too many costs. The probe measures each cost by itself instead.
 | Jumping Flash, V24 EverDrive + its `mega-pro.rbf` (the cart geometry engine) | World 1-1, the start | **about 11 fps** with 1,600-1,700 triangles (video, 8 Nov 2026) | 30 fps (v1.7, branch `jfgeo-rbf`, an earlier build) |
 | Jumping Flash, V23 EverDrive + rbf | World 2-2 | **8-14 fps** with 400-450 triangles (video, 8 Nov) | 20-30 fps (an earlier build) |
 | Jumping Flash, V23 EverDrive + rbf | World 1-1's bonus stage | **30 fps** (80-100 triangles) | 30 fps |
+| Road Rash CD32X, v207 timing disc (EverDrive PRO + its `mega-pro.rbf`, the rrfx renderer) | the first three races, self-playing (`DEMO=1`) | **to be filmed** (the SH2's frame part by part, below) | 19-29 fps ("console", branch `roadrash-rrfx`) |
 
 The Jazz counter could not show less than 10 then, so "10" means "10 or less".
 
@@ -382,10 +383,40 @@ not in any repository.
 | **HurricanCD32X**: `docs/HURRICAN_CD32X_HANDOFF.md` "B1b on the console", `README.md` | the B1b benchmark part by part (RING 8.1-11.3 fps / 88-122 ms with effects 31.6-36.2 ms; FULL 7.4-8.5 fps with three 32X background layers 85 ms); about 19 clocks per keyed pixel read from the cart; the CD loading 42 KB/s; P1's timing line (the row above); P1b above 15 fps, P2 4-5 fps | B1b videos h2, h3 and h7 (by 10 Oct 2026); P1 a photo | **yes** (v1.5): B1b's numbers set the shared-bus model ("Calibration against the games") |
 | **The Sonic CD (2011) port**: `SONICCD_HANDOFF.md`, round S7c3 | the 2011 engine on the SH2 from the cart, drawing off: a steady 30 fps paced (every frame within 16.7-33.3 ms) | a console video (by 15 Oct 2026) | no: reference data (an upper bound for its game logic) |
 | **JumpingFlash_CD32X**: `README.md` (the tested-builds table: V23, V24) | fps and triangles with the cart geometry engine (`fpga/jfgeo`) in World 1-1, its bonus stage and World 2-2; the watchdog-timer profile line from the next build on | console videos, 8 Nov 2026 | not yet: the engine's model is on branch `jfgeo-rbf` |
+| **RoadRash32X_CD32X**: `docs/33`, `docs/36` | the master SH2's frame part by part by its watchdog timer: the race's rules (and each part of them: the player, the other riders, the police, bumps, the street, the traffic; the near riders' thinking, bike, scenery, moving), the view, waiting for the core, the copy of the core's picture from the cart (run-length words, checked), the send, the dashboard, the frame's work | the v207 timing disc (self-playing; the same on the console and in ares) - console readings to come | ares's column in `docs/36` and below |
 | **The manuals**: Sega's 32X hardware manual, Hitachi's SH7604 manual | wait states and the FIFO (32X); the instruction timings (SH-2) | - | the instruction timings (`component/processor/sh2/timing.hpp`) |
 
 The B1b and OpenLara profiler discs are no longer kept; both rebuild from their repositories with
 the games' data.
+
+### Road Rash CD32X: the SH2's frame part by part (29 Nov 2026, console readings to come)
+
+Road Rash CD32X's renderer core (`rrfx`, on the EverDrive PRO) draws the race; the master SH2 runs the rules and
+copies the core's picture from the cart (run-length words) into the frame buffer. Its v207 timing disc shows,
+once a second, each part of the frame measured by the watchdog timer, so a console video and an ares run of the
+same disc compare part by part: cart reads (the copy), SDRAM-heavy code (the rules, now with the course's route
+in SDRAM), frame buffer writes (the dashboard). ares, `ARES_32X_TIMING=console`, the first three races:
+
+| Part (ms a frame unless said) | ares "console" | console |
+|---|---|---|
+| frames a second | 19-29 | |
+| the rules, all a frame's ticks (R) / one tick | 6.0-10.6 / 3.0-3.5 | |
+| the other riders, a tick (US O, µs) | 1,975-2,284 | |
+| the view and the unit for the core (V) | 1.4-1.7 | |
+| the copy of the picture from the cart (C) | 5.3-15.3 (0-54 % of the lines left as they were) | |
+| the send (S) | 0.0-0.3 | |
+| the dashboard into the frame buffer (P) | 3.9-15.3 | |
+| the frame's work in all (WORK) | 19.9-35.9 | |
+| the numbers' own text (TEXT) | 8.5-9.2 | |
+| the core's frame (FPGA) | 12-16 | |
+
+How it was run (the disc built with the game's data, not in any repository; `mega-pro.rbf` and its `.ares`
+beside the launcher):
+```sh
+ARES_32X_TIMING=console ares-headless --game RRASH_M30_v207.cue --machine cd32x --bios-us us.bin \
+  --ramcart-type everdrive --ramcart-boot EDCD_RRASH_M30_v207.32X --ramcart rr.ram --frames 9000 \
+  --screenshot 1800:a.ppm --screenshot 2100:b.ppm   # (a screenshot every 300 frames)
+```
 
 ### Calibration against the games (v1.5, 29 Oct 2026)
 

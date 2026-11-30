@@ -127,10 +127,13 @@ struct EverDrivePro : Interface {
     //OutRun CD32X (MicroNut99/cannonballcd32x fpga/orfx), built by the owner with Quartus: kit 13 (13 Nov 2026), kit 14 (22 Nov)
     {"16b06e0ec7cb77d7543f09cca1b7fe3945ab8ccec76a882f95a8a66df68be199", "OutRun CD32X's renderer, kit 13", "orfx"},
     {"e2a3494875fe1c34a8486be0937490359874d7a9de461d89b7fc2864a53c884c", "OutRun CD32X's renderer, kit 14 (the picture read ahead)", "orfx"},
+    //Road Rash CD32X (MicroNut99/RoadRash32X_CD32X fpga/rrfx), built by the owner with Quartus: 23 Nov 2026 (v199-v203), 28 Nov (v204 on: register 25 bit 7, the lines' checks)
+    {"e953ff5d71497e6fbe4dac57c74f11e26ad1f3247a7adbbc2bc33eb493b199ec", "Road Rash CD32X's renderer, 23 Nov 2026", "rrfx"},
+    {"fa192e40e313afdef331287b9364695c0d23d06ae8b5627606992b4ec90c90b3", "Road Rash CD32X's renderer, 28 Nov 2026 (the lines' checks)", "rrfx"},
   };
   static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "ordbg", "orfx", "cartfx-hur", "cartfx-oj", "cartfx-stx",
                                                "cartfx-hur8", "cartfx-oj8", "cartfx-stx8",
-                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92"};    //the models this board has (more as cores are added)
+                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "rrfx", "m92"};    //the models this board has (more as cores are added)
 
   auto identifyRbf() -> void {
     rbfModel = "";
@@ -167,6 +170,17 @@ struct EverDrivePro : Interface {
   //its FPGA was proven against (board/dracx: the cart's C models, equal to Mednafen from power-on): the cart's thread
   //runs it at the PC Engine's master clock, and an access to those banks brings it to the accessing CPU's time first.
   //Not modelled: the engine's holds of the master clock for its own memories (no time in the game's), the save state.
+  //Road Rash CD32X's renderer core (MicroNut99/RoadRash32X_CD32X fpga/rrfx; rrfx/rrfx_board.h): map_ssf with a renderer
+  //that answers cart 0x380000-0x3DFFFF once its key is read and reads the game's data from both PSRAMs.
+  bool rrfx = false;                        //rbfModel == "rrfx"
+  RrFx rfx;
+  u32 rrV = 0; u64 rrLines = 0;             //the model's time: the VDP's lines counted (63.6 us each, NTSC)
+  auto rrNowUs() -> u64 {
+    u32 v = vdp.vcounter();
+    u32 d = v >= rrV ? v - rrV : v + vdp.frameHeight() - rrV;   //(until 13 Nov a gap over 100 lines counted as one: the core looked slow after every wait for the refresh)
+    rrLines += d; rrV = v;
+    return rrLines * 63556 / 1000;
+  }
   bool dracx = false;                       //rbfModel == "dracx"
   //OutRun CD32X's debug core (fpga/ordbg, ordbg_model.h): map_ssf and a recorder answering cart 0x3E0000-0x3EFFFF
   bool ordbg = false;                       //rbfModel == "ordbg"
@@ -649,6 +663,7 @@ struct EverDrivePro : Interface {
       cfxReset();
     }
     dracx = rbfModel == "dracx";
+    rrfx = rbfModel == "rrfx";
     orfx = rbfModel == "orfx";
     ordbg = rbfModel == "ordbg" || orfx;
     gotx = rbfModel == "gotx";
@@ -725,6 +740,10 @@ struct EverDrivePro : Interface {
   auto read(n1 upper, n1 lower, n24 address, n16 data) -> n16 override {
     if(mdp.on) { n16 v; if(mdp.read((u32)(n22)address & ~1u, v)) return v; }   //(MD+ answers before the mapper)
     u32 word = offset(address) >> 1;
+    if(rrfx) {
+      u32 local = (n22)address; u16 v;
+      if(rfx.read(local, v, rrNowUs(), m32x.stats.fbRead + m32x.stats.fbWrite + m32x.stats.sdramRead + m32x.stats.sdramWrite, [&](u32 a) -> u16 { return (u16)ram[a >> 1]; })) return v;
+    }
     if(shfx) { u16 v; if(sh.read((u32)(n22)address & ~1u, v)) return v; }
     if(m92fx) { u16 v; u32 o = offset(address) & ~1u; if(mf.read(o >> 19, o & 0x7ffff, !cpu.active(), mfNow(), v)) return v; }
     if(orfx) {
@@ -902,7 +921,8 @@ struct EverDrivePro : Interface {
     dx = {};   //(dracx: the engine at its reset until the start read)
     od.reset(reset);   //(ordbg: off until its key; the resets counted)
     fx.reset(reset);   //(orfx: off until its key)
-    gx = {};   //(gotx: the same; off at the console's reset too, docs/36)
+    gx = {};
+    rfx.reset(reset);   //(rrfx: off until its key)   //(gotx: the same; off at the console's reset too, docs/36)
     for(u32 n : range(8)) bank[n] = n;
     mode32x = 0;
     led = 0;
