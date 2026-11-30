@@ -154,6 +154,8 @@ auto M32X::loadTiming() -> void {
   //owner's console videos (SCREEN DIAGS "C"): Gunforce2 29 ms for 35,000 words, R-Type Leo 24 ms for 28,000 - ~840 ns a
   //word against ares's 600-625 without it. 4.7 more clocks a read (9 reads an 8-word line with the primer) gives
   //Gunforce2 29 ms (console 29) and R-Type Leo 21 ms for 24,000 words (console's rate: 20.6). R-Type Leo docs/27.
+  //"everdrive" (below, fitted to Super Turrican 2 MD+FX's window) needs no win: it gives the same two games 30 / 21 ms as it
+  //is (win 0.8 there: 32 / 22, win 3.1: 36 / 25) - the EverDrive's FPGA windows cost alike; use "everdrive" for these carts.
   if(!strcmp(env, "console")) env = "fetch=1,cpu=1,mulp=2,lalt=1,"
     "cart=7.6,cart2=8.3,cfill=1.8,sdr=9.7,sdr2=0,sdw=0.5,fill=10.3,"
     "fbr=6.7,fbw=0.5,fifo=4,drain=5,io=2.5,iow=1.9,vdpr=6.6,vfill=1,vfillw=3.06,"
@@ -171,7 +173,7 @@ auto M32X::loadTiming() -> void {
   if(!strcmp(env, "everdrive")) env = "fetch=1,cpu=1,mulp=2,lalt=1,"
     "cart=9.2,cart2=10,cfill=2.2,sdr=9.7,sdr2=0,sdw=0.5,fill=10.3,"
     "fbr=6.7,fbw=0.5,fifo=4,drain=5,io=2.5,iow=1.9,vdpr=6.6,vfill=1,vfillw=3.06,"
-    "cont=2,arb=2.4,hcart=6,hsdr=6,hwr=1.5,div=39,win=3.1";
+    "cont=2,arb=2.4,hcart=6,hsdr=6,hwr=1.5,div=39";
   for(const char* p = env; *p;) {
     char key[16] = {};
     u32 n = 0;
