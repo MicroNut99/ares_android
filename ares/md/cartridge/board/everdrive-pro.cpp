@@ -1079,7 +1079,15 @@ struct EverDrivePro : Interface {
       return false;
     }
     if(off >= 0x40100 && off < 0x40200) { dxSync(); mx.lock = off >> 1 & 3; return false; }
-    if(off >= 0x60000 && off < 0x68000) { if(mx.on) mx.pad = off >> 1 & 0xfff; return false; }
+    if(off >= 0x60000 && off < 0x68000) {
+      if(mx.on) {
+        u16 np = off >> 1 & 0xfff;
+        static int padlog = -1; if(padlog < 0) padlog = getenv("ARES_MX_PADLOG") ? 1 : 0;   //(each change of the SNES pad, with the SNES frame)
+        if(padlog && np != mx.pad) print("[mx pad] frame ", mx.frames, ": ", hex(mx.pad, 3L), " -> ", hex(np, 3L), "\n");
+        mx.pad = np;
+      }
+      return false;
+    }
     if(off >= 0x4e000 && off < 0x4e400) { value = mxLog[off >> 1 & 511]; return true; }
     return false;
   }
