@@ -86,6 +86,7 @@ int main(int argc, char** argv) {
   Paths paths;
   LoadRequest request;
   uint32_t frames = 600;
+  uint32_t resetAt = ~0u;
   std::map<uint32_t, uint32_t> presses;      //frame -> buttons from that frame on
   std::map<uint32_t, std::string> shots;     //frame -> file
   std::map<uint32_t, std::string> dumps;     //frame -> file (--dump-sdram)
@@ -122,6 +123,7 @@ int main(int argc, char** argv) {
     else if(a == "--wav") wavFile = next();
     else if(a == "--load-state") loadFile = next();
     else if(a == "--stats") stats = true;
+    else if(a == "--reset") resetAt = (uint32_t)atoi(next().c_str());   //--reset frame: the console's reset button at that frame
     else if(a == "--swaps") swaps = true;
     else if(a == "--watch") watch.push_back((uint32_t)strtoul(next().c_str(), nullptr, 16));
     else if(a == "--profile") {
@@ -189,6 +191,7 @@ int main(int argc, char** argv) {
   for(uint32_t f = 0; f < frames; f++) {
     if(auto it = presses.find(f); it != presses.end()) buttons = it->second;
     session.setButtons(0, buttons);
+    if(f == resetAt) session.reset();
     if(f == profFrom) session.profileStart();
     session.runFrame();
 

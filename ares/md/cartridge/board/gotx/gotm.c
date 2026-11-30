@@ -24,6 +24,9 @@ static GotmSector sector_fn; static void *sector_user;
 static uint16_t pad_next; static int pad_now;                  /* pad_now: the cart's pad (gotm_pad_now), not per frame */
 static void (*frame_fn)(void *, long); static void *frame_user;   /* the frame's end, at its point (a block move part-done) */
 static long frame, frames_to;                                 /* frames ended; the run stops after frames_to */
+static uint16_t snd_ring[512]; static unsigned snd_wp;      /* (docs/54: the cart's sound log, step 18) */
+static void snd_hook(unsigned code, uint8_t v) { snd_ring[snd_wp++ & 511] = (uint16_t)((frame & 7) << 13 | code << 8 | v); }
+
 static int64_t until = -1;                                    /* gotm_run_until's time */
 static int stop;
 static uint16_t stamp[1024], snap[5];                         /* docs/101: the video window's stamps and frame snapshot */
@@ -295,14 +298,24 @@ static const struct { uint8_t i; uint32_t v; } IO_ON[] = {
     {83, 1}, {89, 0x20}, {94, 0x400}, {96, 0xFF}, {98, 0x29D6} };
 static const struct { uint8_t i; uint32_t v; } SCSI_ON[] = { {23, 0xFFFFFFFF}, {30, 0xF381A90}, {35, 0x147B798}, {36, 0x1EC30}, {38, 1} };
 
-int gotm_power(const uint8_t *syscard, const uint8_t *bram_in, const int32_t *tab, GotmSector sector, void *user)
+/* docs/58 (the cart's step 20, the key 'GTRS'): `keep` - the engine's reset alone, as the cart's `hold` makes it: the
+   memories (RAM, VRAM, the colours, the sprite table), the stamps, the frame count and the sound log's pointer go on.
+   (The cart's CD unit goes on too, until the System Card resets it; this model's stops here.) */
+static const int32_t *pw_tab;
+static int power(const uint8_t *syscard, const uint8_t *bram_in, const int32_t *tab, GotmSector sector, void *user, int keep)
 {
+    static uint16_t k_vram[0x10000], k_col[512], k_sat[256]; long k_frame = frame;
+    if (keep) { memcpy(k_vram, vdc.vram, sizeof k_vram); memcpy(k_col, vdc.color, sizeof k_col); memcpy(k_sat, vdc.sat, sizeof k_sat); }
+    else {
     memset(base_ram, 0, sizeof base_ram); memset(cd_ram, 0, sizeof cd_ram); memset(super_ram, 0, sizeof super_ram);
     memset(adpcm_ram, 0, sizeof adpcm_ram); memcpy(rom, syscard, sizeof rom);
     if (bram_in) memcpy(bram, bram_in, sizeof bram);
     else { static const uint8_t init[8] = { 'H', 'U', 'B', 'M', 0x00, 0x88, 0x10, 0x80 };   /* docs/35: Mednafen's blank backup RAM */
            memset(bram, 0, sizeof bram); memcpy(bram, init, 8); }                            /* (huc.cpp BRAM_Init_String) */
-    sector_fn = sector; sector_user = user;
+    sector_fn = sector; sector_user = user; pw_tab = tab;
+    snd_wp = 0;
+    }
+    io_snd_hook = snd_hook;
     static uint32_t r[96], q[128], o[256 + 512], toc[204];
     memset(r, 0, sizeof r); memset(q, 0, sizeof q); memset(o, 0, sizeof o); memset(toc, 0, sizeof toc);
     for (unsigned k = 0; k < sizeof VDC_ON / sizeof *VDC_ON; k++) r[VDC_ON[k].i] = VDC_ON[k].v;
@@ -310,9 +323,10 @@ int gotm_power(const uint8_t *syscard, const uint8_t *bram_in, const int32_t *ta
     for (unsigned k = 0; k < sizeof SCSI_ON / sizeof *SCSI_ON; k++) o[SCSI_ON[k].i] = SCSI_ON[k].v;
     vdc_init(&vdc);
     for (int i = 0; i < 512; i++) vdc.color[i] = ((i ^ (i >> 3)) & 1) ? 0x000 : 0x1FF;
+    if (keep) { memcpy(vdc.vram, k_vram, sizeof k_vram); memcpy(vdc.color, k_col, sizeof k_col); memcpy(vdc.sat, k_sat, sizeof k_sat); }
     vdc.read_buffer = r[18]; vdc.pending_read_addr = r[22]; vdc.pending_write_addr = r[24]; vdc.pending_write_latch = r[25];
     vt_start(&vdc, r, 0);
-    vdc_vram_hook = stamp_vram; memset(stamp, 0, sizeof stamp); memset(snap, 0, sizeof snap); waiting = 0; hold_start = 0;
+    vdc_vram_hook = stamp_vram; if (!keep) { memset(stamp, 0, sizeof stamp); memset(snap, 0, sizeof snap); } waiting = 0; hold_start = 0;
     io_start(&hw, q, 0);
     hw.timer_lastts = 0; hw.timer_due = (int32_t)q[94];        /* the timer at power-on (trace_main.c's start, docs/35) */
     ue_abs = 4; hw.timer_ne = hw.timer_due > 4 ? hw.timer_due : 4;   /* the CPU's next_event at power-on: 4, 4 (vdc r[77], r[78]) */
@@ -331,9 +345,14 @@ int gotm_power(const uint8_t *syscard, const uint8_t *bram_in, const int32_t *ta
     c->A = c->X = c->Y = c->S = 0; c->P = 0x04;                /* Mednafen's power-on: I set, at low speed */
     c->pc = (uint16_t)(rom[0x1FFE] | rom[0x1FFF] << 8);        /* the reset vector (MPR7 = 0: the System Card's bank 0) */
     cpu_speed = 0; c->speed = 0;
-    t_ins = 0; frame = 0; started = 0; irq_done = 0; prev_i_gate = -1; prev_set = 0; ws_counter = 0; stop = 0;
+    t_ins = 0; frame = keep ? k_frame : 0; started = 0; irq_done = 0; prev_i_gate = -1; prev_set = 0; ws_counter = 0; stop = 0;
     return 1;
 }
+int gotm_power(const uint8_t *syscard, const uint8_t *bram_in, const int32_t *tab, GotmSector sector, void *user)
+{
+    return power(syscard, bram_in, tab, sector, user, 0);
+}
+int gotm_restart(void) { return pw_tab ? power(NULL, NULL, pw_tab, NULL, NULL, 1) : 0; }
 void gotm_pad(uint16_t m) { pad_next = m; pad_now = 0; }
 void gotm_pad_now(uint8_t b) { pad_now = 1; if ((b & 0x50) == 0x50) b &= ~0x50; if ((b & 0xA0) == 0xA0) b &= ~0xA0; hw.buttons = b; }
 void gotm_feed(GotmHave have) { have_fn = have; }
@@ -356,6 +375,7 @@ long gotm_run_frames(long n) { frames_to = frame + n; until = -1; run(); return 
 int64_t gotm_run_until(int64_t t) { frames_to = 0x7FFFFFFF; until = t; run(); until = -1; return t_ins; }
 int64_t gotm_now(void) { return t_ins; }
 const uint16_t *gotm_pcs(unsigned *next) { *next = pc_next & 511; return pc_ring; }
+const uint16_t *gotm_snd(unsigned *wp) { *wp = snd_wp & 511; return snd_ring; }
 long gotm_frame(void) { return frame; }
 
 static uint32_t fnv(uint32_t h, const uint8_t *p, long n) { while (n--) { h ^= *p++; h *= 16777619u; } return h; }
