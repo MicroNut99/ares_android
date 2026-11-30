@@ -128,10 +128,27 @@ struct EverDrivePro : Interface {
     {"16b06e0ec7cb77d7543f09cca1b7fe3945ab8ccec76a882f95a8a66df68be199", "OutRun CD32X's renderer, kit 13", "orfx"},
     {"e2a3494875fe1c34a8486be0937490359874d7a9de461d89b7fc2864a53c884c", "OutRun CD32X's renderer, kit 14 (the picture read ahead)", "orfx"},
     {"b9f96f1fc02b761bdadbd1c05491165232ab1f3121c7abfbe41f35e680488e4b", "Gate of Thunder CD32X's cart core, step 21 (md5 dd3dc335...)", "gotx"},
+    //Tomba CD32X's engine (MicroNut99/Tomba_CD32X fpga/, docs/02): build 10, 21 Nov 2026 - TBTEST's frames right on the
+    //console under the slave SH2's reads (rbf md5 d083a27c)
+    {"934271eb27c3381af811ce44d9d966378cbc7b68834ef96aef33afcc20eb5840", "Tomba CD32X engine build 10", "tomba"},
+    //build 11 (Tomba_CD32X docs/09, 21 Nov 2026): + window 3's bank set by the SH2 (rbf md5 c6f76215)
+    {"60334c6b547eb9190d395ae0a43b29f0e707219e4b307a0962f32e76c565e0be", "Tomba CD32X engine build 11", "tomba11"},
+    //Mega Man X CD32X fit 5 (MegaManX_CD32X docs/05, 22 Nov 2026): the SNES engine (rbf md5 80e93119)
+    {"46fe93d6688ca0a5831820544a0c8a0eeceaa859dccee71be19f65e9650f579f", "Mega Man X CD32X fit 5", "mmx5"},
+    //fit 6 (MegaManX_CD32X docs/06, 22 Nov 2026): + the menu's hold, reset and pokes (rbf md5 494edf81)
+    {"c9f8ee35f1ba6694843e10aafef1b38623980e2e4440e543163827cee206fbf8", "Mega Man X CD32X fit 6", "mmx"},
+    //fit 7 (MegaManX_CD32X docs/07, 22 Nov 2026): 8-bit pictures with their palette (rbf md5 197707cb)
+    {"e19146bec16c70ce69a69a38ec371f309e6f8638c94e4f19761a11ccbdd849ed", "Mega Man X CD32X fit 7", "mmx7"},
+    //fit 8 (MegaManX_CD32X docs/08, 22 Nov 2026): + the song word (rbf md5 b165b205)
+    {"13f1103661d46b2329393db2799290ea2703a9abea767f7960b10ae33a10e063", "Mega Man X CD32X fit 8", "mmx8"},
+    //fit 9 (MegaManX_CD32X docs/11, 23 Nov 2026): + each picture as runs for the 32X VDP's mode 3 (rbf md5 875d31d1)
+    {"bb5db4e23b22e6bafc4d27c6cf2e04e00587dc0453b892c5e0bfb1317e08cd4c", "Mega Man X CD32X fit 9", "mmx9"},
+    {"61592cad688d8d1b5cbe7a3a7c94228c5c666c4247c84919f56db94df760ca2a", "Super Turrican 2 32X MD+FX st2fit2 (fit 11)", "st2"},
+    {"31b39ee4fc3cbc3389fc8777d36164f1bd4a80dd8f81eedd4599c264f0121886", "Super Turrican 2 32X MD+FX st2fit3 seed 2 (fit 12)", "st3"},
   };
   static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "ordbg", "orfx", "cartfx-hur", "cartfx-oj", "cartfx-stx",
                                                "cartfx-hur8", "cartfx-oj8", "cartfx-stx8",
-                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92"};    //the models this board has (more as cores are added)
+                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3"};    //the models this board has (more as cores are added)
 
   auto identifyRbf() -> void {
     rbfModel = "";
@@ -277,10 +294,10 @@ struct EverDrivePro : Interface {
   //  kind 2: the PC Engine CPU runs in the I/O page (below $2000) after having run above it (gotx: the last 64 PCs)
   //  kind 3: SELECT asked by the SH2 (the cores never give it: RUN + SELECT is the PC Engine's soft reset)
   //  kind 4: the backup RAM differs from the cart's (the cart's sram is uninitialised)
-  enum TrapCore : u32 { TrapDracx, TrapGotx, TrapCartfx, TrapCores };
+  enum TrapCore : u32 { TrapDracx, TrapGotx, TrapCartfx, TrapTomba, TrapCores };
   inline static u64 trapN[TrapCores][8] = {};
   static auto coreTrap(u32 core, u32 kind, const string& what) -> void {
-    static const char* names[TrapCores] = {"dracx", "gotx", "cartfx"};
+    static const char* names[TrapCores] = {"dracx", "gotx", "cartfx", "tomba"};
     u64 n = ++trapN[core][kind & 7];
     if(n == 1) print("[", names[core], " TRAP] ", what, "\n");
     else if((n & (n - 1)) == 0) print("[", names[core], " TRAP] (x", n, ") ", what, "\n");
@@ -289,7 +306,7 @@ struct EverDrivePro : Interface {
   auto dxTrap(u32 kind, const string& what) -> void { coreTrap(TrapDracx, kind, what); }
   static constexpr u32 GxBank = 26, GxDataBank = 16, GxScBank = 27, GxLba0 = 3590, GxSectors = 1882, GxPageSectors = 992;
 
-  auto frequency() -> u32 override { return shfx ? 6'293'700 : dracx || gotx ? MasterClock : Interface::frequency(); }
+  auto frequency() -> u32 override { return shfx ? 6'293'700 : dracx || gotx || mxOn ? MasterClock : Interface::frequency(); }
 
   //the cart's thread: the machine to its own time, a few hundred master clocks at a time; while it waits for a
   //sector (dxm_waiting), its time stands still and only the thread's goes on
@@ -302,6 +319,18 @@ struct EverDrivePro : Interface {
       }
       sh.step();
       return step(400);
+    }
+    if(mxOn) {
+      if(!mx.on || mx.hold) return step(256);   //(held: no ticks, its time does not pile up)
+      if(mxSlice == 0) mxRunFrame();
+      {   //(the frame's sound-port writes enter the log over the frame, 1/16 a slice - as the 65816 makes them - not at
+          // once: a frame of a bank's upload is ~840 writes, more than the core's 512; the 32X has to keep up as on the console)
+        u32 n = (u32)((mxQ.size() * (mxSlice + 1)) / 16) - mxQd;
+        for(u32 k : range(n)) { mxLog[mxLogWp] = mxQ[mxQd + k]; mxLogWp = (mxLogWp + 1) & 511; }
+        mxQd += n;
+      }
+      mxSlice = (mxSlice + 1) & 15;
+      return step(MxFrame / 16);
     }
     if(gotx) {
       if(!gx.on) return step(256);
@@ -672,6 +701,268 @@ struct EverDrivePro : Interface {
     return true;
   }
 
+  //Mega Man X CD32X (MicroNut99/MegaManX_CD32X fpga/mapper/map_mmx, its docs/05-06): the 'mmx' configuration (a
+  //mega-pro.rbf.ares naming it: the fit's .rbf changes with every build) - krikzz's map_ssf until the key 'MXON' (bank 26 +
+  //0x41000, word 0xFF, the 68000's write: command 101), then bank 26 is the core's window: + 0x00000-0x1BFFF the locked
+  //picture (256 x 224 BGR555), + 0x40000 the registers (0 the newest picture's frame, 1 the newest picture 0-2 / 3 none, 2
+  //pictures made, 3 the sound log's pointer, 4 the ID 0x4D58, 5 ticks held), + 0x40080 the start, + 0x40100 + 2b the lock,
+  //+ 0x60000 + 2 x buttons the pad (B Y Sel St Up Dn Lt Rt A X L R = bits 0-11). The SNES is the repo's reference, run as a
+  //process: MMX_REF=<tools/ref's mx_ref, built with build.sh> - "mx_ref <ROM> --serve" - fed the ROM as the cart holds it
+  //(banks 16-19: PSRAM chip 1 from 0), a frame each 357,368 SNES master clocks of the cart's time, its picture into a buffer
+  //that is neither the newest nor the locked one (mmx_eng.sv's rule). Not modelled: the engine's held ticks (the SNES runs
+  //exactly at real time here), the sound log (empty). Traps ("[mmx TRAP]"): a console access to PSRAM chip 1 (banks 16-30)
+  //after the start (the engine owns it); a picture read with no picture locked. A green run here is never a console pass.
+  bool mxOn = false;                       //rbfModel == "mmx" (fit 6) or "mmx5" (fit 5)
+  bool mxFit6 = false;
+  bool mxFit7 = false;
+  bool mxFit8 = false;
+  bool mxSt2 = false, mxCoarse = false;
+  u16 mxSumHi[3][224] = {};
+  bool mxSt3 = false, mxKeep = false, mxFresh = true, mxKovf = false; u32 mxGen = 0, mxKn = 1; std::vector<u16> mxKnum = std::vector<u16>(32768, 0); u16 mxKpal[256] = {};
+  bool mxFit9 = false;                      //(fit 9, docs/11: the picture as runs too, at + 0xE400; their count at + 0xE202)                      //(fit 8, docs/08: register word 7 the song word; the sound log filled)
+  u16 mxMus = 0, mxLog[512] = {}; u32 mxLogWp = 0; std::vector<u16> mxQ; u32 mxQd = 0, mxSlice = 0;                      //(fit 7, docs/07: 8 bits a pixel, its palette at + 0xE000, the count at + 0xE200)
+  struct Mx {
+    bool armed = false, on = false; u16 cfgHi = 0;
+    u16 pad = 0;
+    bool hold = false, reset = false; u16 pokeA = 0; std::vector<u8> pokes;   //(fit 6, docs/06: the menu's hold, reset, pokes)
+    u32 lock = 3, front = 3, wbuf = 0;
+    u16 frontFrame = 0, frames = 0;
+    FILE* to = nullptr; FILE* from = nullptr; int pid = 0;
+    bool dead = false, said = false;
+  } mx;
+  std::vector<u16> mxPic;                  //the three pictures, 57,344 words each
+  static constexpr u32 MxBank = 26, MxFrame = 1364 * 262;
+  auto mxTrap(u32 kind, const string& what) -> void {
+    static u32 said = 0;
+    if(said & 1 << kind) return;
+    said |= 1 << kind;
+    print("[mmx TRAP] ", what, "\n");
+  }
+  auto mxStop() -> void {
+    if(mx.to) fclose(mx.to);
+    if(mx.from) fclose(mx.from);
+    if(mx.pid > 0) { ::kill(mx.pid, SIGTERM); ::waitpid(mx.pid, nullptr, 0); }
+    mx.to = mx.from = nullptr; mx.pid = 0;
+  }
+  auto mxStart() -> void {
+    mxStop();
+    mx.on = true; mx.front = 3; mx.wbuf = 0; mx.frames = 0; mx.frontFrame = 0;
+    const char* ref = getenv("MMX_REF");
+    if(!ref) { print("[EverDrive PRO] mmx: MMX_REF is not set - the SNES does not run (no pictures)\n"); mx.dead = true; return; }
+    //the ROM as the cart holds it: banks 16-19, the even byte a word's high half
+    string rom = {Path::temporary(), "mmx_rom_", (u32)getpid(), ".sfc"};
+    if(FILE* f = fopen(rom, "wb")) {
+      for(u32 n : range(0x100000)) { n16 w = ram[16 << 18 | n]; fputc(w >> 8, f); fputc((u8)w, f); }
+      fclose(f);
+    }
+    int a[2], b[2];
+    if(::pipe(a) || ::pipe(b)) { mx.dead = true; return; }
+    ::signal(SIGPIPE, SIG_IGN);
+    int pid = ::fork();
+    if(pid == 0) {
+      dup2(a[0], 0); dup2(b[1], 1); close(a[1]); close(b[0]);
+      execl(ref, ref, (const char*)rom, "--serve", (char*)nullptr);
+      _exit(127);
+    }
+    close(a[0]); close(b[1]);
+    mx.pid = pid; mx.to = fdopen(a[1], "wb"); mx.from = fdopen(b[0], "rb");
+    print("[EverDrive PRO] mmx: the SNES started (", ref, ")\n");
+  }
+  auto mxRunFrame() -> void {               //one SNES frame: its picture to a buffer neither the newest nor the locked one
+    if(!mx.to || mx.dead) return;
+    if(mx.reset) { mx.frames = 0; mx.frontFrame = 0; mx.front = 3; }   //(the engine's counters start again, as its run going low)
+    u8 p[4] = {(u8)mx.pad, (u8)(mx.pad >> 8), (u8)(mx.reset ? 1 : 0), (u8)(mx.pokes.size() / 4)};
+    mx.reset = false;
+    u16* d = mxPic.data() + mx.wbuf * 57344; bool dropped = false;
+    bool ok = fwrite(p, 1, 4, mx.to) == 4 && (mx.pokes.empty() || fwrite(mx.pokes.data(), 1, mx.pokes.size(), mx.to) == mx.pokes.size());
+    mx.pokes.clear();
+    if(!ok || fflush(mx.to) || fread(d, 2, 57344, mx.from) != 57344) {
+      print("[EverDrive PRO] mmx: the SNES process stopped\n"); mx.dead = true; return;
+    }
+    {   //(mx_ref --serve's tail: the song word, the frame's sound log)
+      u16 h[2];
+      if(fread(h, 2, 2, mx.from) != 2) { print("[EverDrive PRO] mmx: the SNES process stopped\n"); mx.dead = true; return; }
+      mxMus = h[0];
+      for(u32 k = mxQd; k < mxQ.size(); k++) { mxLog[mxLogWp] = mxQ[k]; mxLogWp = (mxLogWp + 1) & 511; }   //(the last frame's rest)
+      mxQ.clear(); mxQd = 0;
+      for(u32 k : range(h[1])) { u16 e; if(fread(&e, 2, 1, mx.from) != 1) break; mxQ.push_back((e & 0x0fff) | ((mx.frames & 15) << 12)); }
+    }
+    if(mxFit7) {   //(the engine's numbering: colours 1-255 in the order met, line by line; 0 the border; past 255: 255)
+      static u16 tmp[57344]; ::memcpy(tmp, d, sizeof tmp); static u32 sums[224];
+      //(fit 12: the table lives on - mxKnum, mxKn, mxKovf - and is started again at a picture's end unless kept and not full)
+      std::vector<u16>& num = mxKnum; u32& n = mxKn; bool& ovf = mxKovf;
+      ::memset(d, 0, 57344 * 2);
+      for(u32 y : range(224)) {
+        u32 hs = 0;
+        for(u32 x : range(256)) {
+          u32 i = y * 256 + x;
+          u16 c = tmp[i] & (mxCoarse ? 0x7bde : 0x7fff); u16 k = num[c];
+          if(!k) { if(n <= 255 && !ovf) { k = n; num[c] = k; mxKpal[n] = c; if(++n == 256) ovf = true; } else k = 255; }
+          d[i >> 1] |= i & 1 ? k : k << 8;
+          hs = (hs << 1 | hs >> 31) + c;
+        }
+        if(mxSt3) { sums[y] = hs; }
+      }
+      for(u32 k = 1; k < n; k++) d[0x7000 + k] = mxKpal[k];   //(the whole palette with each picture)
+      d[0x7100] = (mxSt3 ? (mxGen & 127) << 9 : 0) | (ovf ? 0x100 : 0) | (n & 0xff);
+      dropped = mxSt3 && mxKeep && ovf && !mxFresh;
+      if(!mxKeep || ovf || !mxSt3) { std::fill(num.begin(), num.end(), 0); n = 1; ovf = false; mxGen++; mxFresh = true; } else mxFresh = false;
+      if(mxFit9) {   //(the engine's runs: line y's table entry 0x100 + the words before it; 32 border pixels, its runs of at most
+                     // 256, 32 border pixels; past 0x6D00 words the count's bit 15 and no more words)
+        u32 rw = 0; bool rov = false;
+        auto put = [&](u16 w) { if(rov) return; d[0x7300 + rw] = w; if(++rw == 0x6d00) rov = true; };
+        for(u32 y : range(224)) {
+          d[0x7200 + y] = 0x100 + rw; put(0x1f00);
+          u8 rc = 0; u32 rl = 0;
+          for(u32 x : range(256)) {
+            u16 w = d[(y * 256 + x) >> 1]; u8 k = x & 1 ? w & 0xff : w >> 8;
+            if(x == 0) { rc = k; rl = 0; }
+            else if(k == rc && rl != 255) rl++;
+            else { put(rl << 8 | rc); rc = k; rl = 0; }
+          }
+          put(rl << 8 | rc); put(0x1f00);
+        }
+        d[0x7101] = (rov ? 0x8000 : 0) | rw;
+      }
+      if(mxSt3) for(u32 y : range(224)) { d[0x7102 + y] = (u16)sums[y]; mxSumHi[mx.wbuf][y] = (u16)(sums[y] >> 16); }   //(the high halves: + 0x1C000 + 2y)
+    }
+    mx.frames++;
+    if(mxSt3 && getenv("ARES_ST3_LOG")) {   //(a line every 300 frames: the keep bit, the pictures dropped, the table's starts, the colours)
+      static u32 drops, kept; if(dropped) drops++; if(mxKeep) kept++;
+      if(mx.frames % 300 == 0) { print("[st3] frame ", mx.frames, ": keep on in ", kept, " of 300, dropped ", drops, ", table starts ", mxGen, ", numbers used ", mxKn - 1, "\n"); drops = 0; kept = 0; }
+    }
+    if(dropped) return;   //(fit 12: a picture that filled a kept table is not shown)
+    mx.frontFrame = mx.frames; mx.front = mx.wbuf;
+    for(u32 k : range(3)) if(k != mx.front && k != mx.lock) { mx.wbuf = k; break; }
+  }
+  auto mxRead(u32 off, n16& value) -> bool {
+    if(!mx.armed) return false;
+    if(mxSt3 && off >= 0x1c000 && off < 0x1c1c0) { value = mxSumHi[mx.lock == 3 ? 2 : mx.lock][(off - 0x1c000) >> 1]; return true; }
+    if(off < 0x1c000) {
+      if(mx.lock == 3 && mx.on) mxTrap(1, "a picture read with no picture locked (the cart answers from picture 2)");
+      value = mxPic[(mx.lock == 3 ? 2 : mx.lock) * 57344 + (off >> 1)];
+      return true;
+    }
+    if(off >= 0x40000 && off < 0x40100) {
+      dxSync();
+      if(off >> 1 == 0x40080 >> 1 && !mx.on) mxStart();
+      u32 k = off >> 1 & 7;
+      value = (n16)(k == 0 ? (u32)mx.frontFrame : k == 1 ? mx.front : k == 2 ? (u32)mx.frames : k == 3 ? mxLogWp : k == 4 ? 0x4d58u : k == 6 && mxSt3 ? 0x530cu : k == 6 && mxSt2 ? 0x530bu : k == 6 && mxFit9 ? 0x0609u : k == 6 && mxFit8 ? 0x0608u
+                    : k == 6 && mxFit7 ? 0x0607u : k == 6 && mxFit6 ? 0x0606u : k == 7 && mxFit8 ? (u32)mxMus : 0u);
+      return true;
+    }
+    if(mxFit6 && off >= 0x40200 && off < 0x40300) {   //(fit 6) run / hold / reset
+      dxSync();
+      if(mx.on && mxSt2 && (off >> 1 & 7) >= 4) { u32 k = off >> 1 & 7; if(k == 4) mxCoarse = true; if(k == 5) mxCoarse = false; if(mxSt3 && k == 6) mxKeep = true; if(mxSt3 && k == 7) mxKeep = false; return false; }
+      if(mx.on) { u32 k = off >> 1 & 3; if(k == 0) mx.hold = false; if(k == 1) mx.hold = true; if(k == 2) { mx.reset = true; mx.frames = 0; mx.frontFrame = 0; mx.front = 3; mxMus = 0; mxLogWp = 0; mxQ.clear(); mxQd = 0; } }   //(the engine's counters at once, as its run going low)
+      return false;
+    }
+    if(mxFit6 && off >= 0x44000 && off < 0x48000) { mx.pokeA = off >> 1 & 0x1fff; return false; }
+    if(mxFit6 && off >= 0x4d000 && off < 0x4d200) {
+      if(mx.on && mx.pokes.size() < 4 * 255) { u8 q[4] = {(u8)mx.pokeA, (u8)(mx.pokeA >> 8), (u8)(off >> 1), 0}; mx.pokes.insert(mx.pokes.end(), q, q + 4); }
+      return false;
+    }
+    if(off >= 0x40100 && off < 0x40200) { dxSync(); mx.lock = off >> 1 & 3; return false; }
+    if(off >= 0x60000 && off < 0x68000) { if(mx.on) mx.pad = off >> 1 & 0xfff; return false; }
+    if(off >= 0x4e000 && off < 0x4e400) { value = mxLog[off >> 1 & 511]; return true; }
+    return false;
+  }
+  auto mxWrite(u32 off, n16 data) -> void {
+    if(off < 0x41000 || off >= 0x41400) return;
+    if(!(off & 2)) mx.cfgHi = data;
+    else if((off >> 2 & 0xff) == 0xff) {
+      mx.armed = (mx.cfgHi << 16 | data) == 0x4d584f4e;
+      if(mx.armed && !mx.said) { mx.said = true; print("[EverDrive PRO] mmx: the key - the window is the core's\n"); }
+    }
+  }
+
+  //Tomba CD32X's engine (MicroNut99/Tomba_CD32X fpga/tomba_core.sv; docs/02): the 'tomba' configuration (build 10's
+  //.rbf by its SHA-256 above, or a mega-pro.rbf.ares naming it) - a PS1 drawing machine beside krikzz's map_ssf: the
+  //GTE, the game's model drawing loops, DrawOTag and the GPU, drawing into two 8-bit pictures in the cart's SRAM that
+  //the SH2 copies out through a window. krikzz's mapper until the key; then SH2 reads of cart 0x3E0000-0x3FFFFF are
+  //the engine's, answered by its model (board/tomba/tomba.c: bit for bit what the Verilog does in Tomba's
+  //tools/m1/rtl/tb_core.cpp SHADOW=1 - frames, 1,290 model draws, uploads: every memory word and read the same).
+  //Its time: each command word keeps the engine busy for the model's estimate (tomba_t est, 50 MHz clocks, within
+  //2.5 % of the Verilog on the measured frames) x TOMBA_SPEED percent (100 by default), and the words sent meanwhile
+  //wait in the cart's queue (1,024 words, FULL from 768). The engine reads and writes the cart's PSRAM (the PS1 RAM's
+  //pages, VRAM from word 0x600000) - here the cart's 16 MB itself. Traps ("[tomba TRAP]"): words lost to a full queue;
+  //a walk past 1,000,000 nodes (an ordering table that never ends: the cart would never be idle); an MVMVA form the
+  //cart does not do as the PS1 (its matrix not RT, its vector not TR or V0/IR). TOMBA_TRACE=1 prints each DrawOTag
+  //and model draw. Its SRAM starts with a pattern, as the cart's starts with garbage. A green run here is never a
+  //console pass.
+  bool tbOn = false;
+  bool tbW3 = false;             //build 11 ('tomba11'): window 3's bank from the SH2 (docs/09)
+  bool tbW3On = false;
+  n5 tbW3Bank = 3;
+  tomba_t tb = {};
+  std::vector<uint16_t> tbSram;
+  u16 tbQ[1024] = {};
+  u32 tbQr = 0, tbQn = 0;
+  u64 tbBusy = 0;                //busy until this time (cfxNow(): nanoseconds)
+  bool tbSaid = false;
+  u32 tbErrSaid = 0;
+  auto tbTrap(u32 kind, const string& what) -> void { coreTrap(TrapTomba, kind, what); }
+  static auto tbPsramRd(void* ctx, uint32_t w) -> uint16_t { return (u16)((EverDrivePro*)ctx)->ram[w & 0x7fffff]; }
+  static auto tbPsramWr(void* ctx, uint32_t w, uint16_t v) -> void { ((EverDrivePro*)ctx)->ram[w & 0x7fffff] = v; }
+  static auto tbPercent() -> u64 {
+    static u64 p = [] { auto e = getenv("TOMBA_SPEED"); return e && atoi(e) > 0 ? (u64)atoi(e) : (u64)100; }();
+    return p;
+  }
+  auto tbReset() -> void {
+    tb.psram_rd = &EverDrivePro::tbPsramRd; tb.psram_wr = &EverDrivePro::tbPsramWr; tb.sram = tbSram.data(); tb.ctx = this;
+    tomba_reset(&tb, TB_KEY1, tbW3 ? 0xC5 : TB_ID);
+    tbQr = tbQn = 0; tbBusy = 0; tbSaid = false; tbErrSaid = 0;
+    if(tbW3On) invalidate(3 << 19, 0x80000);
+    tbW3On = false; tbW3Bank = 3;
+  }
+  //a word into the engine at the time it takes it; it is busy for the word's estimate from then
+  auto tbFeed(u16 w, u64 start) -> void {
+    tomba_word(&tb, w);
+    u64 clocks = tb.est * tbPercent() / 100;
+    tbBusy = start + clocks * 20;   //(50 MHz)
+    if(getenv("TOMBA_TRACE") && ((w & 0x607f) == 0x400d || (w & 0x607f) == 0x400b))
+      print("[tomba] ", (w & 0x7f) == 13 ? string{"DrawOTag: "} : string{"model draw: "}, (w & 0x7f) == 13 ? string{tb.nodes, " nodes, "} : string{},
+        clocks / 50, " us from ", start / 1000, " us\n");
+    if(tb.err & ~tbErrSaid & 1) tbTrap(1, {"a DrawOTag walked past 1,000,000 nodes: an ordering table that never ends (bit 23 of a link) - the cart would stay busy for ever"});
+    if(tb.err & ~tbErrSaid & 2) tbTrap(2, {"an MVMVA the cart does not do as the PS1: its matrix is RT only, its vector TR only, V1 / V2 read as V0 (tgeo.sv)"});
+    tbErrSaid |= tb.err; tb.err = 0;
+  }
+  auto tbDrain(u64 now) -> void {
+    while(tbQn && tbBusy <= now) {
+      u16 w = tbQ[tbQr]; tbQr = (tbQr + 1) & 1023; tbQn--;
+      tbFeed(w, tbBusy);
+    }
+  }
+  //an SH2 read of cart 0x3E0000-0x3FFFFF: true when the engine answers it
+  auto tbRead(u32 a, n16& value) -> bool {
+    a &= 0x3ffffe;
+    uint16_t v;
+    if(!tb.on) {   //off: the mapper answers; the engine watches for its key
+      if(!tomba_read(&tb, a, &v)) return false;
+      tbQr = tbQn = 0; tbBusy = 0;
+      if(!tbSaid) { tbSaid = true; print("[EverDrive PRO] tomba: the key - the engine is on (ID ", hex(tb.id, 2L), ")\n"); }
+      value = v; return true;
+    }
+    u64 now = cfxNow();
+    tbDrain(now);
+    if(a < TB_CMD_BASE) { tomba_read(&tb, a, &v); value = v; return true; }   //the shown picture's window
+    u16 w = (a - TB_CMD_BASE) >> 1;
+    if(tomba_queued(w)) {
+      if(!tbQn && tbBusy <= now) tbFeed(w, now);
+      else if(tbQn == 1024) { tb.lost++; tbTrap(0, {"a word lost: the cart's queue was full (1,024 words) - wait while the status says FULL (bit 1)"}); }
+      else { tbQ[(tbQr + tbQn) & 1023] = w; tbQn++; }
+    } else if(w >= 1 && w < 16) { tomba_read(&tb, a, &v); value = v; return true; }   //the latch, the counters
+    else if(tbW3 && w >= 0x1000 && w < 0x1040) {   //(build 11: window 3's bank, at once)
+      bool on = !(w & 0x20); n5 b = w & 31;
+      if(on != tbW3On || (on && b != tbW3Bank)) { tbW3On = on; tbW3Bank = b; invalidate(3 << 19, 0x80000); }
+    }
+    v = tomba_status(&tb);
+    if(tbQn || tbBusy > now) v |= TB_ST_BUSY;
+    if(tbQn >= 768) v |= TB_ST_FULL;
+    value = v;
+    return true;
+  }
+
   auto load() -> void override {
     identifyRbf();
     cfxOn = rbfModel.beginsWith("cartfx-");
@@ -686,6 +977,24 @@ struct EverDrivePro : Interface {
     gotx = rbfModel == "gotx";
     shfx = rbfModel == "shfx";
     m92fx = rbfModel == "m92";
+    tbOn = rbfModel == "tomba" || rbfModel == "tomba11";
+    mxOn = rbfModel == "mmx" || rbfModel == "mmx5" || rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3";
+    mxFit6 = rbfModel == "mmx" || rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3";
+    mxFit7 = rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3";
+    mxFit8 = rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3";
+    mxFit9 = rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3";
+    mxSt3 = rbfModel == "st3";   //(fit 12: the fit word 0x530C; a line's 32-bit sum at + 0xE204 + 2y / + 0x1BE00 + 2y, the keep bit + 0x4020C on /
+                                 // + 0x4020E off, + 0xE200 = {the table's starts, past 255, the next number}, the runs' room 0x6C00 words)
+    mxKeep = false; mxGen = 0; mxFresh = true; mxKn = 1; mxKovf = false; std::fill(mxKnum.begin(), mxKnum.end(), 0);
+    mxSt2 = rbfModel == "st2" || rbfModel == "st3";   //(Super Turrican 2 32X MD+FX fit 11: fit word 0x530B, the coarse-colour bit at + 0x40208 on / + 0x4020A off)
+    mxCoarse = false;   //(fit 5, 'mmx5': no hold, reset or poke; register word 6 is its held-tick count)
+    if(mxOn) mxPic.assign(3 * 57344, 0);
+    tbW3 = rbfModel == "tomba11";
+    if(tbOn) {
+      tbSram.resize(0x40000);
+      for(u32 n : range(0x40000)) tbSram[n] = (u16)(n * 0x9e37 + 0x5a5a);
+      tbReset();
+    }
     ram.allocate(16_MiB >> 1, 0xffff);
     //the EverDrive's RAM is not blank: it keeps whatever was there (other games, the menu).  A fixed
     //pattern instead of 0xffff, so a program that reads memory it never wrote shows it at once (an AND
@@ -751,6 +1060,7 @@ struct EverDrivePro : Interface {
   //0x400000 (a Mega CD booted its disc) or through the 32X (0x880000, 0x900000, the SH2's 0x02000000)
   auto offset(n24 address) const -> u32 {
     n22 local = address;
+    if(tbW3On && (local >> 19) == 3) return (u32)tbW3Bank << 19 | (u32)(n19)local;   //(Tomba build 11, docs/09)
     return (u32)bank[local >> 19] << 19 | (u32)(n19)local;
   }
 
@@ -772,6 +1082,14 @@ struct EverDrivePro : Interface {
         uint8_t b8[8]; for(u32 n : range(8)) b8[n] = bank[n];
         uint16_t v; if(od.read(local & 0xffff, v, b8, writeEnable, us)) return v;
       } else od.access(offset(address), false, 0, local >> 19, us);
+    }
+    if(mxOn) {
+      n16 v;
+      if(word >> 18 == MxBank && mxRead((word & 0x3ffff) << 1, v)) return v;
+      if(mx.on && word >> 18 >= 16 && word >> 18 <= 30 && word >> 18 != MxBank) {
+        mxTrap(0, {"the console read PSRAM chip 1 (bank ", word >> 18, ") after the start: on the cart the engine owns it - read as 0xFFFF"});
+        return 0xffff;
+      }
     }
     if(gotx) {
       u32 off = (word & 0x3ffff) << 1; n16 v;
@@ -797,6 +1115,10 @@ struct EverDrivePro : Interface {
       if(cfxRead((u32)(n22)address, v)) return v;
     }
     if(usb.period) { u16 v; if(usb.take(word, nowUs(), ram.size(), [&](u32 i) -> u16 { return (u16)ram[i]; }, v)) return v; }
+    if(tbOn && !cpu.active() && (u32)(n22)address >= 0x3e0000) {   //(Tomba CD32X: the engine's window, once keyed)
+      n16 v;
+      if(tbRead((u32)(n22)address, v)) return v;
+    }
     if(!cpu.active()) {  //an SH2 (the 68000 reads through Bus / the 32X wrapper on its own thread)
       u64 now = m32x.shm.active() ? m32x.shm.clock() : m32x.shs.clock();
       sh2Word = word;
@@ -828,6 +1150,11 @@ struct EverDrivePro : Interface {
     if(shfx && sh.write((u32)(n22)address & ~1u, upper, lower, data)) return;
     if(m92fx) { u32 o = offset(address) & ~1u; mf.write(o >> 19, o & 0x7ffff, data, mfNow()); }
     if(ordbg && ((u32)(n22)address >> 16) != 0x3e) od.access(offset(address), true, data, (u32)(n22)address >> 19, nowUs());
+    if(mxOn && offset(address) >> 19 == MxBank) mxWrite(offset(address) & 0x7ffff, data);
+    if(mxOn && mx.on && offset(address) >> 19 >= 16 && offset(address) >> 19 <= 30 && offset(address) >> 19 != MxBank) {
+      mxTrap(2, {"the console wrote PSRAM chip 1 (bank ", offset(address) >> 19, ") after the start: on the cart the engine owns it - write lost"});
+      return;
+    }
     if(gotx && offset(address) >> 19 == GxBank) gxWrite((offset(address) & 0x7ffff), upper, lower, data);   //(map_got takes any write there, docs/36)
     if(gotx && gx.on && offset(address) >> 19 >= 16 && offset(address) >> 19 <= 30 && offset(address) >> 19 != GxBank) {
       gxTrap(1, {"the console wrote PSRAM chip 1 (bank ", offset(address) >> 19, ") after the start: on the cart the engine owns it - write lost"});
@@ -847,6 +1174,7 @@ struct EverDrivePro : Interface {
         cfxTrap(1, {"the 68000 wrote the cart (bank ", offset(address) >> 19, ") while the engine composes - it reads the PSRAM then: no GO before a load ends"});
     }
     if(!writeEnable || writeProtect) return;
+    if(tbW3On && ((u32)(n22)address >> 19) == 3) return;   //(Tomba build 11: window 3 takes no writes while it shows its bank)
     u32 word = offset(address) >> 1;
     if(dracx && word >> 18 == bank[7]) dxWrite7((word & 0x3ffff) << 1, upper, lower, data);   //(the bank's memory too)
     if(upper) ram[word].byte(1) = data.byte(1);
@@ -931,10 +1259,12 @@ struct EverDrivePro : Interface {
   auto power(bool reset) -> void override {
     mdp.power();
     if(cfxOn) cfxReset();   //(fpga-cartfx: off until the key)
+    if(tbOn) tbReset();     //(Tomba CD32X: off until the key)
     dx = {};   //(dracx: the engine at its reset until the start read)
     od.reset(reset);   //(ordbg: off until its key; the resets counted)
     fx.reset(reset);   //(orfx: off until its key)
     gx = {};   //(gotx: the same; off at the console's reset too, docs/36)
+    if(mxOn) { mxStop(); mx = {}; }   //(mmx: off until the key again)
     for(u32 n : range(8)) bank[n] = n;
     mode32x = 0;
     led = 0;
