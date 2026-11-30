@@ -230,6 +230,15 @@ upstream's timing, which runs 32X games faster than the console).
   console's own ranges for Hurrican B1 and for OpenLara in the same place (Caves, the rebuilt
   profiler disc filmed on the console on 29 Oct).
 
+**"everdrive" (29 Nov 2026): the console with the Mega EverDrive PRO's FPGA core as the cart.** `ARES_32X_TIMING=everdrive`.
+Fitted to the SH2 copy times of Super Turrican 2 32X MD+FX on the owner's console, read from every frame of its videos
+(the program's timing line): a whole 8-bit picture from the cart, 28,672 words, **19.3 ms on the console with the slave SH2
+idle off the shared bus, 19.5 here** ("console": 17.2); **~22.5 ms with the slave reading uncached SDRAM in a tight loop,
+22.5 here** ("console": 22.6 then 24.9 once the cart was fitted); the game's start (logos, title) second by second within
+~10 %. What changed from "console": the cart's reads (9.2 / 10 / cfill 2.2 for 7.6 / 8.3 / 1.8 - the EverDrive core's cart
+is ~20 % slower than the probe's), the other SH2's SDRAM read's hold on the bus (6 for 9.7), the probe's own shared-bus
+turns (cont=2 for the Hurrican fit). Use it for anything on the EverDrive PRO with an FPGA core.
+
 ### Why the probe: the 32X's bus arbitration is not fully documented
 
 Sega's 32X hardware manual gives ranges, not the arbitration itself: how the two SH2s, the 68000 and
