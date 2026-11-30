@@ -131,6 +131,9 @@ struct EverDrivePro : Interface {
     {"21a53854c48359c8cc506c1e7eb8036ebb3f5dd00f4138fccfb965d5896927a9", "cartfx v2.1 for Hurrican CD32X", "cartfx-hur-v22"},
     {"74d8b8b5e840222111b1ca96d95186912da063e1d0fa19f313ba8b66b884ac4e", "cartfx v2.1 for Jazz CD32X REV", "cartfx-oj-v22"},
     {"768bcc63ed39b01e62f72ba4c3819b3a06f5938c350a14c3bad1c82d96156c1a", "cartfx v2.1 for SuperTux CD32X REV", "cartfx-stx-v22"},
+    //Sapphire CD32X (MicroNut99/Sapphire_CD32X, Gate of Thunder's cart core + the Arcade Card): fit 4 (md5 8ac45e06...),
+    //the core of the console kits v38-v43 (29 Nov 2026); the model is its step 2 (SAPX_STEP=1 the older step)
+    {"2a89ca09ff457e16e710824d2e54608d4f784df77cc7800567cd2f713111d889", "Sapphire CD32X's cart core, fit 4", "sapx"},
     //OutRun CD32X (MicroNut99/cannonballcd32x fpga/orfx), built by the owner with Quartus: kit 13 (13 Nov 2026), kit 14 (22 Nov)
     {"16b06e0ec7cb77d7543f09cca1b7fe3945ab8ccec76a882f95a8a66df68be199", "OutRun CD32X's renderer, kit 13", "orfx"},
     {"e2a3494875fe1c34a8486be0937490359874d7a9de461d89b7fc2864a53c884c", "OutRun CD32X's renderer, kit 14 (the picture read ahead)", "orfx"},
