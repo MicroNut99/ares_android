@@ -8,7 +8,12 @@
 //palette, the sound log, and that nothing reads the cart's ROM once the core runs.
 //  M92_REPLAY=<file>   the recording (no file: the window answers, no pictures come)
 //  M92_TRACE=1         a line a second
-//  M92_FIT=7|8|9|10    the core: fit 7 (version 0x0100: none of fit 8's pause, reset, pokes, player 2), fit 8 (0x0101),
+//  M92_FIT=7|8|9|10|16|17   the core: fit 17 (0x010A, the default since 29 Nov 2026: fit 16 + an SRAM write never in the
+//                      clock after a write - R-Type Leo docs/26), fit 16 (0x0109: fit 10 + a CPU PSRAM read never ahead of a
+//                      tile row - docs/23-25); both inside the core: their effect is in the recording (record it from that
+//                      fit's RTL, tb_cart TB_DUMP), here only the version changes. The window's SH2 timing: the 32X's
+//                      timing key "win" (console: measured from the owner's videos, docs/27), charged per picture read.
+//                      Older: fit 7 (version 0x0100: none of fit 8's pause, reset, pokes, player 2), fit 8 (0x0101),
 //                      fit 9 (0x0102: + the load port's word 2, the picture's first line of 240 - R-Type Leo docs/09;
 //                      the recording was made with it, so here it is only shown), fit 10 (0x0103, the default: GA22's
 //                      column cache, docs/11 - inside the core, so nothing here changes but the version; its
@@ -41,7 +46,7 @@ struct M92Fx {
   //what the console did (printed a second with M92_TRACE, and at the end)
   u64 nFx = 0, nLock = 0, nPad = 0, nPic = 0, nReg = 0, nTorn = 0, nShRom = 0, nMdRom = 0, nMdVec = 0, nRomWr = 0, nShown = 0;
   u64 lastTrace = 0;
-  int fit = getenv("M92_FIT") ? atoi(getenv("M92_FIT")) : 10;
+  int fit = getenv("M92_FIT") ? atoi(getenv("M92_FIT")) : 17;
   bool fit8 = fit >= 8, paused = false;
   u16 top = 8; u64 nSave = 0, nPeek = 0;   //(fit 9's word 2; the 68000's writes to bank 31, the save - docs/11)
   u64 pausedAt = 0, nPoke = 0, nPad2 = 0, nReset = 0; u32 pokeA = 0, lastPoke = 0;
@@ -177,7 +182,7 @@ struct M92Fx {
       case 3: v = (u16)swp; break;
       case 4: v = 0x4D39; break;
       case 5: v = 0; break;
-      case 6: v = fit >= 10 ? 0x0103 : fit >= 9 ? 0x0102 : fit8 ? 0x0101 : 0x0100; break;
+      case 6: v = fit >= 17 ? 0x010A : fit >= 16 ? 0x0109 : fit >= 10 ? 0x0103 : fit >= 9 ? 0x0102 : fit8 ? 0x0101 : 0x0100; break;
       case 7: v = (u16)((paused ? 4 : 0) | (armed ? 2 : 0) | (on ? 1 : 0)); break;
       case 8: v = (u16)(gram[pokeA * 2] | gram[pokeA * 2 + 1] << 8); nPeek++;   //(the peek: the RAM model, even byte low)
         if(trace && (nPeek <= 8 || (nPeek & (nPeek - 1)) == 0)) fprintf(stderr, "[m92] peek 0x%05x = 0x%04x (%llu peeks)\n", 0xe0000 + pokeA * 2, v, (unsigned long long)nPeek);

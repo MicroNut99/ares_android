@@ -102,7 +102,7 @@ it models what the configuration is.
 | none | the built-in SSF mapper, as before |
 | krikzz's `map_ssf` (sha256 `00bb72f4...`; also what Quartus 25.1 Lite builds from his sources, byte for byte) | the SSF mapper - the same run, picture for picture (checked: Metal Slug v46, frame 2400 identical with and without it) |
 | krikzz's `map_smd`, `map_smd_cd`, `map_svp`, `map_mcd`, `SE` | recognised, not modelled: a warning, and ares runs the SSF mapper (the console would run that file) |
-| one of our own, with a `mega-pro.rbf.ares` beside it (one line: the model's name) | that model, when this build has it; otherwise the warning. Models so far: `ssf`, `dracx` (Dracula X CD32X), `gotx` (Gate of Thunder CD32X) |
+| one of our own, with a `mega-pro.rbf.ares` beside it (one line: the model's name) | that model, when this build has it; otherwise the warning. Models so far: `ssf`, `dracx` (Dracula X CD32X), `gotx` (Gate of Thunder CD32X), `tomba` (Tomba CD32X) |
 | anything else | the warning; the SSF mapper |
 
 The log says what it found: `[EverDrive PRO] mega-pro.rbf: krikzz map_ssf (the extended SSF mapper) (sha256
@@ -192,7 +192,9 @@ Jazz Jackrabbit REV and SuperTux REV (CD32X-BootCamp `cartfx/`: the specificatio
 SHA-256 (`cartfx/quartus/RBF_SHA256.txt`; models `cartfx-hur`, `cartfx-oj`, `cartfx-stx`) and answers with the
 reference model (`ares/md/cartridge/board/cartfx/`): krikzz's mapper until the key, then SH2 reads of cart
 0x3E0000-0x3FFFFF are the engine's. Its time: after a GO the engine is busy for the model's estimate of the engine's
-own time (within 0-20 % of the Verilog alone) x `CARTFX_SPEED` percent (120 by default), and the words sent
+own time (within 0-20 % of the Verilog alone) x `CARTFX_SPEED` percent (110 by default since 29 Nov 2026; 120 before; an
+UPLOAD 125 ns a word: "Hurrican CD32X's cart core on the console against ares" below; for the SH2's reads of the
+window use `ARES_32X_TIMING=everdrive`), and the words sent
 meanwhile wait in the cart's queue, so a SHOW takes effect when the cart's would. Traps `[cartfx TRAP]`: words lost
 to a full queue; the 68000 writing the cart while the engine composes. `CARTFX_TRACE=1` prints each GO. A `SEGA SSF` 32X ROM goes into the EverDrive without a disc too (`--machine 32x --ramcart-type everdrive`),
 with the `mega-pro.rbf` from its folder - so the engine's console test runs as on the console:
@@ -201,6 +203,19 @@ with the `mega-pro.rbf` from its folder - so the engine's console test runs as o
 for the model's clock: a u64 of `Thread::Second` units holds only two seconds. Hurrican's v3 and v4 cores
 (15 Nov 2026; v4 is the one that passes CFXTEST on the console) are known as `cartfx-hur` too: the model answers
 their diagnostic counters 10-14 with 0.
+
+**Tomba CD32X's engine, `tomba` (21 Nov 2026; on the branch `tomba-engine`).** A PS1 drawing machine beside krikzz's
+`map_ssf` (MicroNut99/Tomba_CD32X `fpga/tomba_core.sv`): a GTE, the game's model drawing loops, DrawOTag's walk, the
+PS1 GPU's decoder and a rasteriser into two 8-bit 320 x 224 pictures the SH2 copies out. Build 10 is known by its
+SHA-256 (`934271eb27c3381a...`, model `tomba`). The model (`ares/md/cartridge/board/tomba/`) is Tomba's own C
+(`tools/m1`: tgte.c, tmodel.c, tgpu.c), checked bit for bit against the Verilog in Tomba's `tools/m1/rtl/tb_core.cpp
+SHADOW=1` (frames, model draws, uploads, every latch / counter / window read). After the key (reads of 0x3F0000 + 2 x
+0x4346, 0x5442, 0x0C01 in that order) SH2 reads of 0x3E0000-0x3FFFFF are the engine's; queued words wait 1,024 deep
+(FULL from 768) while the engine is busy for its estimate (50 MHz clocks, within 1-3 % of the Verilog alone) x
+`TOMBA_SPEED` percent (100 by default). Traps `[tomba TRAP]`: words lost to a full queue, a walk past 1,000,000 nodes.
+`TOMBA_TRACE=1` prints each command. Tomba's console test runs as on the console: `ares-headless --game TBTEST14D.32X
+--machine 32x --ramcart-type everdrive --ramcart ed.ram --frames 1500` with build 10's `mega-pro.rbf` beside it
+(PICTURE RIGHT, WRONG 0, the slave SH2 reading throughout - as on the console, 21 Nov 2026).
 
 **U-R-R's engine (in main since v1.7; engine version 3 since v1.8; version 5 since 12 Nov 2026; version 6 since 16 Nov 2026).** U-R-R (MicroNut99/rev32xcd, `cartridge/`) is a plain 32X cartridge
 ROM, not a launcher: its `mega-pro.rbf` is krikzz's `map_smd` plus U-R-R's engine, which answers reads of
@@ -283,6 +298,15 @@ upstream's timing, which runs 32X games faster than the console).
 - v1.3/v1.4's "console" ran the games about 30 % slower than the console; v1.5 is within the
   console's own ranges for Hurrican B1 and for OpenLara in the same place (Caves, the rebuilt
   profiler disc filmed on the console on 29 Oct).
+
+**"everdrive" (29 Nov 2026): the console with the Mega EverDrive PRO's FPGA core as the cart.** `ARES_32X_TIMING=everdrive`.
+Fitted to the SH2 copy times of Super Turrican 2 32X MD+FX on the owner's console, read from every frame of its videos
+(the program's timing line): a whole 8-bit picture from the cart, 28,672 words, **19.3 ms on the console with the slave SH2
+idle off the shared bus, 19.5 here** ("console": 17.2); **~22.5 ms with the slave reading uncached SDRAM in a tight loop,
+22.5 here** ("console": 22.6 then 24.9 once the cart was fitted); the game's start (logos, title) second by second within
+~10 %. What changed from "console": the cart's reads (9.2 / 10 / cfill 2.2 for 7.6 / 8.3 / 1.8 - the EverDrive core's cart
+is ~20 % slower than the probe's), the other SH2's SDRAM read's hold on the bus (6 for 9.7), the probe's own shared-bus
+turns (cont=2 for the Hurrican fit). Use it for anything on the EverDrive PRO with an FPGA core.
 
 ### Why the probe: the 32X's bus arbitration is not fully documented
 
@@ -444,6 +468,23 @@ ares-headless --game OpenLaraCD32X_v14r1_PROF.cue --machine cd32x --bios-us us.b
   --press 310: --screenshot 1500:ol.ppm
 ```
 
+### Gate of Thunder CD32X (29 Nov 2026): the EverDrive PRO cart's engine, console timing
+
+The owner's direct captures of GoT v78-v81 (`_D` / `_DS` timing lines, Mega EverDrive PRO with the PC Engine
+engine in its FPGA, MD+, no Sega CD) against `ares-headless --machine 32x` with `ARES_32X_TIMING=console`
+(v80 `_D`, stage 1, autofire; the master's second in hundredths: P pictures a second, R the picture read from
+the cart, S the sprites, L the list and the rest of the drawing):
+
+| | P | R | S | L |
+|---|---|---|---|---|
+| console, stage 1 (16-47-39, 15-135 s) | 30-46 | 15-44 | 16-27 | 34-45 |
+| ares console timing, stage 1 | 30-53 | 19-51 | 12-19 | 28-32 |
+| ares, no timing (all GoT runs before 29 Nov) | 55-60 | 23-30 | 12 | 25-30 |
+
+The low-P seconds are high-R seconds in both (console P 29-31 with R 40-57 in stages 1-7; ares P 30 with R 51).
+The sprites (frame buffer writes) run ~1.5x long on the console: not yet fitted. GoT's `_DR` line (R's parts:
+the cart reads straight, again, the second looks) on the console comes next and goes into this table.
+Without `ARES_32X_TIMING` (headless has no menu) a run has none of the console's costs: GoT's scripts set it now.
 ### The FX ports on the console against ares (26 Nov 2026)
 
 Figures read off the owner's console (his videos of the games' own panels, EverDrive PRO, the cart's FPGA core in use)
@@ -473,12 +514,82 @@ other SH2 copies. There the console takes **1.3x to 6x** the ares time, and ares
 | Super Hang-On V31-V32 | SH2 road smoothing pass (master, SDRAM + frame buffer, 48 lines; the slave plays the sound) | FX **13-29 ms**, MAX 58-66 ms | FX ~10 ms | **1.3-2.9** |
 | Super Hang-On V36 | the picture copy, run-length (master, cart -> frame buffer, SDRAM loop) | not read yet (panel off on V36/V37) | C 5.0 ms (8.3 before), FPS 60 | |
 | Super Hang-On V23 (lock-up) | panel while frozen | FPS 44, ARC 60, PIC 60 | - | |
+| R-Type Leo / Gunforce2 MD+FX V13 (fit 10b) | the picture copy from the M92 core's window (master, primed 8-word lines; SCREEN DIAGS "C") | GF2 **29 ms** for 35,000 words, R-Type **24 ms** for 28,000 (~840 ns a word) | 21 ms / 15 ms for 24,000 (600-625 ns) before `win`; **29 ms / 21 ms with `win=4.7`**; "everdrive" 30 / 21 ms as it is | 1.0 |
+
+**v1.16 (29 Nov 2026): the M92 core's window.** A cart core's window answers slower than the cart's memory (the M92
+core fills its two 8-word lines from its SRAM between the core's own accesses). Boards say which reads are the window
+(`sh2Window()`; the EverDrive PRO's `m92` model: bank 26 below + 0x40000, once the core runs) and the console timing
+charges each of them `win` more clocks (4.7: fitted to the two games above; `ARES_32X_TIMING=...,win=N` to try others,
+`stats.winRead` counts them). With it the copy times match the console's, and R-Type Leo's pictures a second drop
+to the console's 30 in Area 1 (a copy over a blank's 16.7 ms: two blanks a picture). The **"everdrive"** timing (fitted to
+Super Turrican 2 MD+FX's window, from main) gives the same two games 30 / 21 ms with no `win` at all: it is the one to use
+for EverDrive PRO FPGA carts; `win` is only in "console", for the probe's plain cart.
 
 What would bring ares closer (none of it done yet): the two SH2s' contention on the cart bus during long copies
 (a whole picture read by one SH2 while the other runs from the cart or SDRAM); the frame buffer's write FIFO when the
 other SH2 also writes; the EverDrive PRO's cart cycle as the core answers it (Super Hang-On FX kit 17-19 answer each
 read in the cycle the 68000 bus allows; ares answers at once). Until then, for an FX port: **plan with the console's
 column**, and treat an ares FPS for a scene with a long copy as an upper bound.
+
+### Hurrican CD32X's cart core on the console against ares: CFXTEST 4 (29 Nov 2026)
+
+The cart compositor's console test (BootCamp `cartfx/test`, source at BootCamp `4c22e63`) with Hurrican's core
+(`cartfx v4 T5`, the `mega-pro.rbf` Hurrican GB14-GB58 ship with, md5 `240501205f772001cce5eff63103b812`): the owner's
+photograph of the console (NTSC Sega CD + 32X, EverDrive PRO, 20 Nov 2026), and **the same file**
+(`CFXTEST.32X` md5 `7bf4c231611d3a4d072b734add9cf656`, from his SD card) in `ares-headless` at `main` `de11050` with
+`ARES_32X_TIMING=console`, read after 60 s:
+`ares-headless --game CFXTEST.32X --machine 32x --ramcart-type everdrive --ramcart ed.ram --frames 3600`.
+(ares v1.11 of 16 Nov, with a CFXTEST built from the same source, gave the same copy times.) Source: MicroNut99/hurricancd32x `fpga/DESIGN.md`, with both
+pictures in `docs/img/`.
+
+| What | Console | ares (console timing) | Console / ares |
+|---|---|---|---|
+| **The master SH2 copies a 320 x 192 picture (122,880 bytes) out of the core's window (cart 0x3E0000) into the frame buffer**: 16-bit reads, a 16-bit write each | **38.1 ms**, 14.2 SH2 clocks a byte (28.4 a word read + write) | 25.9 ms, 9.7 (19.4) | **1.47** |
+| ... 32-bit reads (`0x22xxxxxx`), two 16-bit writes each | **36.2 ms**, 13.5 a byte (54 a long + 2 writes) | 24.2 ms, 9.0 (36) | **1.50** |
+| ... cached 32-bit reads (`0x02xxxxxx`, the cache purged first: a 16-byte line fill every 4 reads) | **28.3 ms**, 10.6 a byte (170 a line + 8 writes) | 23.4 ms, 8.7 (139) | **1.21** |
+| The engine's own time per check (its counter 4, x 1.28 us), the 14 checks without UPLOADs | 1.5-24.9 ms | 1.7-27.4 ms | **0.88-0.93** (median 0.91) |
+| Check 3 (Jazz's way: 8 UPLOADs of 4,096 words PSRAM -> SRAM before the GO): the SH2's wait from GO to idle minus the engine's counter | **4.1 ms** (10.6 - 6.5, 10.0 - 5.9) | 0 (9.0 - 9.0, 8.1 - 8.1) | - |
+| Reads the core did again (its memory read back: the console's access in the same cycle) | PSRAM 35,799, SRAM 49,479 in 34 passes (0 wrong, 0 lost) | 0, 0 | not modelled |
+| All 16 composed pictures | RIGHT | RIGHT | |
+
+Line 2 (`R 4`) and the last line's `CMDS / ORPH / Q / ST` show on the console only: the model answers the core's
+counters 10-14 with 0, so the test prints `R -` and leaves them out. The stress line's passes and the slave's reads are
+not compared (the photograph's time since the start is not known).
+
+**What it shows for the SH2 timing:**
+- **The SH2's reads of the EverDrive PRO's cart, answered by its FPGA, are about 1.5x slower on the console than
+  ares has them** (word and long reads alike; 1.2x with the cache, where the line fill's burst hides some of it). The
+  probe's RAM-cart figures (`CART RD.W` 9.1, `RD.L` 17.4, `LINE` 66.4 clocks) are not the EverDrive's: with the frame
+  buffer write in the same loop the console spends about 28 clocks a 16-bit read here. Every EverDrive PRO port that
+  reads a core's window with the SH2s (Hurrican's glows, OutRun's `orfx`, Super Hang-On FX) is affected: compare the FX
+  ports' table above, where long copies from the cart are 1.3-6x the ares time.
+**In ares (29 Nov 2026):**
+- **The SH2's reads: use `ARES_32X_TIMING=everdrive`** (fitted the same day to Super Turrican 2 32X MD+FX's console copy
+  times, above). CFXTEST 4 is a second check of it, on another core and another game's cart: the copy reads
+  **38.0 / 36.6 / 31.2 ms** with "everdrive" against the console's 38.1 / 36.2 / 28.3 (word / long / cached; "console":
+  25.9 / 24.2 / 23.4). The cached copy is ~10 % slow there: the EverDrive's line fill is a little quicker than
+  "everdrive" has it (`cfill`).
+- The cartfx engine: `CARTFX_SPEED` 110 % of the estimate by default (was 120); an UPLOAD (PSRAM -> SRAM) keeps the
+  engine busy `CARTFX_UPLOAD_NS` = 125 ns a word (was at once).
+
+CFXTEST 4 again (the same file, read after 20 s, `ARES_32X_TIMING=everdrive`):
+
+| | Console | ares before ("console", speed 120) | **ares now ("everdrive", speed 110, UPLOAD)** |
+|---|---|---|---|
+| copy, word / long / cached reads | 38.1 / 36.2 / 28.3 ms | 25.9 / 24.2 / 23.4 | **38.0 / 36.6 / 31.2** |
+| engine, chip 0, checks 0-7 (ms) | 7.3 8.1 21.6 6.5 9.7 8.7 24.9 1.5 | 7.9 8.7 23.4 9.0 10.9 9.6 27.4 1.7 | **7.3 8.0 21.5 8.2 10.0 8.8 25.1 1.5** |
+| check 3: engine / SH2 (chip 0) | 6.5 / 10.6 | 9.0 / 9.0 | **8.2 / 11.4** |
+| slowest engine frame | 25.0 | 27.4 | **25.1** |
+
+Left: check 3's engine time (the estimate for Jazz's SRAM tile maps is high: 8.2 against 6.5); the reads the core
+does again (not modelled); the cached copy (31.2 against 28.3).
+
+Hurrican's own console readings since P1 (the P1 row in "The data used" is still its only timing line):
+
+| Build | What | Console | ares (console timing) |
+|---|---|---|---|
+| GB51 (19 Nov 2026, reverted the same day) | stage 9, six of the green tanks lit whole by the core (8,556 of the frame's 12,000 glow pixels read back by the master) | **about 5 fps** (the owner, by eye) | not recorded |
+| GB48-GB58 | the 9 stages, 40 s running and shooting each | not read yet: the pause menu's TIMING line on the console is asked for | GB48 22.8 -> 30.0 fps average, GB49 31.7, GB50 25.7 in stage 1 (hurricancd32x `docs/SPEED_GB48.md`, `README.md`) |
 
 ### Sapphire CD32X on the console against ares: the two SH2s (29 Nov 2026)
 

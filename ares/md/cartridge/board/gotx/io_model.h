@@ -103,6 +103,7 @@ int io_timer_irq_at(Hw *io, int64_t t);                  /* is the timer's IRQ l
 /* an access to the hardware page at offset 0x800-0x1FFF; returns 1 if this model covers it */
 int io_read(Hw *io, unsigned off, int in_block_move, uint8_t *v);
 int io_write(Hw *io, unsigned off, uint8_t v);
+extern void (*io_snd_hook)(unsigned code, uint8_t v);   /* docs/54: each sound write (PSG register 0-9; 0x10 | the CD unit's $1808-$180F but $180A) */
 /* scsi_model.c */
 int scsi_start(Hw *io, const uint32_t *o, const uint8_t *fifo, const uint32_t *toc, const char *cue, int64_t t0, char *err, int errn);
 /* (docs/69) the same from the disc's table (m3_speedtest.py disc_table) instead of the cue sheet: no files - a data

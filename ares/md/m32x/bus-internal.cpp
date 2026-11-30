@@ -57,7 +57,9 @@ auto M32X::readInternal(n1 upper, n1 lower, n32 address, n16 data) -> n16 {
     stats.cartRead++;
     {
       bool second = (shm.active() ? shm.longHalf : shs.longHalf) == 2;
-      busCharge(second ? timing.cartRead2 : timing.cartRead, timing.holdCart);
+      u32 c = second ? timing.cartRead2 : timing.cartRead, h = timing.holdCart;
+      if(timing.winRead && cartridge.child && cartridge.child->sh2Window(address)) { c += timing.winRead; if(h) h += timing.winRead; stats.winRead++; }
+      busCharge(c, h);
     }
     return cartridge.child->read(upper, lower, address, data);
   }
@@ -165,10 +167,31 @@ auto M32X::loadTiming() -> void {
   //B1 benchmark on the console (effects 31.6-36.2 ms, backgrounds 84.6-85.1 ms; ares 34.4-35.3 and 85.4-86.1)
   //with the probe's shared-bus lines kept (README-CD32X.md "Calibration against the games").  div=39: the
   //SH-2's division unit (Hitachi SH7604 manual), a DIVU read during a division waits for it.
+  //win=4.7 (29 Nov 2026): a cart core's window (the M92 core's picture in bank 26, the board's sh2Window()) is slower than
+  //the cart's memory: its two 8-word lines are filled from the SRAM between the core's own accesses. Measured from the
+  //owner's console videos (SCREEN DIAGS "C"): Gunforce2 29 ms for 35,000 words, R-Type Leo 24 ms for 28,000 - ~840 ns a
+  //word against ares's 600-625 without it. 4.7 more clocks a read (9 reads an 8-word line with the primer) gives
+  //Gunforce2 29 ms (console 29) and R-Type Leo 21 ms for 24,000 words (console's rate: 20.6). R-Type Leo docs/27.
+  //"everdrive" (below, fitted to Super Turrican 2 MD+FX's window) needs no win: it gives the same two games 30 / 21 ms as it
+  //is (win 0.8 there: 32 / 22, win 3.1: 36 / 25) - the EverDrive's FPGA windows cost alike; use "everdrive" for these carts.
   if(!strcmp(env, "console")) env = "fetch=1,cpu=1,mulp=2,lalt=1,"
     "cart=7.6,cart2=8.3,cfill=1.8,sdr=9.7,sdr2=0,sdw=0.5,fill=10.3,"
     "fbr=6.7,fbw=0.5,fifo=4,drain=5,io=2.5,iow=1.9,vdpr=6.6,vfill=1,vfillw=3.06,"
-    "cont=3,cgap=4,cmul=0.5,arb=2.4,hcart=6,hsdr=9.7,hwr=1.5,div=39";
+    "cont=3,cgap=4,cmul=0.5,arb=2.4,hcart=6,hsdr=9.7,hwr=1.5,div=39,win=4.7";
+  //"everdrive" (29 Nov 2026): the SH2 timing of the owner's console with the Mega EverDrive PRO's FPGA core serving the
+  //cart (MicroNut99/SuperTurrican32X_MD-FX docs/16).  Fitted to that console's own copy times, read from every frame of
+  //its videos (the program's timing line, WDT counts of 0.356 ms):
+  //  a whole 8-bit picture (28,672 cart words, cache lines primed), the slave SH2 idle off the shared bus (V07-V12):
+  //    console 19.3 ms (18-19 shown, 5,000+ pictures) - here 19.5 (17.2 with "console")
+  //  the same with the slave reading uncached SDRAM in a tight loop (V01-V06): console ~22.5 ms (19-24 shown) - here 22.5
+  //  the game's start (logos, title), second by second: within ~10 %
+  //So the EverDrive's cart reads are ~20 % slower than the probe's cart (cart 9.2 / 10 / cfill 2.2 for 7.6 / 8.3 / 1.8),
+  //and an SDRAM read of the other SH2 holds the bus less than the probe's figure (hsdr 6 for 9.7).  The shared bus as the
+  //probe measured its turns (cont=2).
+  if(!strcmp(env, "everdrive")) env = "fetch=1,cpu=1,mulp=2,lalt=1,"
+    "cart=9.2,cart2=10,cfill=2.2,sdr=9.7,sdr2=0,sdw=0.5,fill=10.3,"
+    "fbr=6.7,fbw=0.5,fifo=4,drain=5,io=2.5,iow=1.9,vdpr=6.6,vfill=1,vfillw=3.06,"
+    "cont=2,arb=2.4,hcart=6,hsdr=6,hwr=1.5,div=39";
   for(const char* p = env; *p;) {
     char key[16] = {};
     u32 n = 0;
@@ -205,6 +228,7 @@ auto M32X::loadTiming() -> void {
     if(k == "cgap") timing.cgap = v16;
     if(k == "cmul") timing.cmul = v16;
     if(k == "hcart") timing.holdCart = v16;
+    if(k == "win") timing.winRead = v16;
     if(k == "hsdr") timing.holdSdram = v16;
     if(k == "hwr") timing.holdWrite = v16;
     if(k == "vfill") timing.vdpFill = v;

@@ -238,6 +238,16 @@ struct Session::Impl : ares::Platform {
         if(rom.size() < 0x200) return "Could not read the EverDrive launcher ROM " + options.boot;
         ramCartPak->setAttribute("bootable", true);  //the launcher boots first (CART_IN asserted)
         ramCartPak->append("program.rom", rom);
+        //MD+ (from main v1.14): a .cue of the same name beside the launcher - the EverDrive's OS turns MD+ on; ARES_MDP_CUE=<file> names another
+        {
+          auto dot = options.boot.find_last_of('.');
+          std::string cue = getenv("ARES_MDP_CUE") ? std::string{getenv("ARES_MDP_CUE")}
+                          : (dot == std::string::npos ? options.boot : options.boot.substr(0, dot)) + ".cue";
+          if(nall::file::exists(toNall(cue))) {
+            ramCartPak->setAttribute("mdpCue", toNall(cue));
+            log("EverDrive PRO: " + cue + " beside it - MD+ on");
+          }
+        }
         log("EverDrive PRO: booting the launcher " + options.boot + " first");
         //MD+: a .cue of the same name beside it - the EverDrive's OS turns MD+ on (everdrive-pro.cpp, mdp.hpp);
         //ARES_MDP_CUE=<file> names another

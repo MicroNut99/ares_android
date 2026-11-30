@@ -266,6 +266,7 @@ struct M32X {
   //comparing a game's frame cost in ares with the console. Counted, not serialized.
   struct Stats {
     u64 cartRead = 0;      //16-bit SH2 reads of the cart (0x02 / 0x22 area)
+    u64 winRead = 0;       //of them, reads a cart core's window answered (sh2Window())
     u64 fbRead = 0;        //16-bit SH2 frame buffer reads
     u64 fbWrite = 0;       //16-bit SH2 frame buffer writes / overwrites
     u64 sdramRead = 0;     //16-bit SH2 SDRAM bus reads (uncached reads and cache line fills)
@@ -296,7 +297,8 @@ struct M32X {
     u32 cfill = 12 * 16;      //added to a line fill from elsewhere (cart: its 8 reads are charged too)
     u32 contention = 0;       //1: an SH2 waits half the other's tenure (20 Oct); 2: the whole tenure + hand-over (probe); 3: by the gap since its last access (29 Oct)
     u32 arb = 0;              //x16: clocks to hand the bus over to the other SH2
-    u32 holdCart = 0;         //x16: how long a cart read holds the bus for the other SH2 (0: its cost)
+    u32 winRead = 0;          //x16: extra per 16-bit SH2 read of a cart core's window (sh2Window(); m92fx: console, 29 Nov 2026)
+  u32 holdCart = 0;         //x16: how long a cart read holds the bus for the other SH2 (0: its cost)
     u32 holdSdram = 0;        //x16: the same for an uncached SDRAM read
     u32 holdWrite = 0;        //x16: the same for a write (SDRAM, frame buffer, registers)
     u32 vdpFill = 0;          //1: the VDP fill's busy time runs on the master's clock only (upstream: on both SH2s, so twice as fast)
