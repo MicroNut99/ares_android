@@ -702,6 +702,11 @@ struct EverDrivePro : Interface {
   }
 
   auto answersDuringRV() -> bool override { return true; }  //garbage, not held off (see the top)
+  auto sh2Window(n24 address) -> bool override {
+    if(!m92fx || !mf.on) return false;
+    u32 o = offset(address);
+    return (o >> 19) == M92Fx::Bank && (o & 0x7ffff) < 0x40000;   //(the picture: the registers answer at a cart read's pace)
+  }
 
   //the EverDrive menu wipes the PSRAM (banks 0-29) before it starts a ROM (see the top): the pattern
   auto wipePSRAM() -> void {

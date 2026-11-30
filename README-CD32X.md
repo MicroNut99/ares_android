@@ -473,6 +473,14 @@ other SH2 copies. There the console takes **1.3x to 6x** the ares time, and ares
 | Super Hang-On V31-V32 | SH2 road smoothing pass (master, SDRAM + frame buffer, 48 lines; the slave plays the sound) | FX **13-29 ms**, MAX 58-66 ms | FX ~10 ms | **1.3-2.9** |
 | Super Hang-On V36 | the picture copy, run-length (master, cart -> frame buffer, SDRAM loop) | not read yet (panel off on V36/V37) | C 5.0 ms (8.3 before), FPS 60 | |
 | Super Hang-On V23 (lock-up) | panel while frozen | FPS 44, ARC 60, PIC 60 | - | |
+| R-Type Leo / Gunforce2 MD+FX V13 (fit 10b) | the picture copy from the M92 core's window (master, primed 8-word lines; SCREEN DIAGS "C") | GF2 **29 ms** for 35,000 words, R-Type **24 ms** for 28,000 (~840 ns a word) | 21 ms / 15 ms for 24,000 (600-625 ns) before `win`; **29 ms / 21 ms with `win=4.7`** (v1.16) | 1.0 with `win` |
+
+**v1.16 (29 Nov 2026): the M92 core's window.** A cart core's window answers slower than the cart's memory (the M92
+core fills its two 8-word lines from its SRAM between the core's own accesses). Boards say which reads are the window
+(`sh2Window()`; the EverDrive PRO's `m92` model: bank 26 below + 0x40000, once the core runs) and the console timing
+charges each of them `win` more clocks (4.7: fitted to the two games above; `ARES_32X_TIMING=...,win=N` to try others,
+`stats.winRead` counts them). With it the copy times match the console's, and R-Type Leo's pictures a second drop
+to the console's 30 in Area 1 (a copy over a blank's 16.7 ms: two blanks a picture).
 
 What would bring ares closer (none of it done yet): the two SH2s' contention on the cart bus during long copies
 (a whole picture read by one SH2 while the other runs from the cart or SDRAM); the frame buffer's write FIFO when the
