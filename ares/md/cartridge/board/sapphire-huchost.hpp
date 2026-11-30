@@ -6,7 +6,27 @@
 //pictures past the count the SH2 writes to register 0xca. The cell store model (sapphire-cells.hpp) reads the same
 //ring. The pad: the SH2 writes registers 0xcd (low byte) and 0xce (high byte) of the libretro mask, as it would the
 //FPGA's pad register. Not the hardware: the FPGA is checked in its own simulations (fpga/huc).
-#include <dlfcn.h>
+#if defined(_WIN32)   //(Windows: the same three calls on LoadLibrary / GetProcAddress)
+  #if !defined(_WINDOWS_)
+  extern "C" __declspec(dllimport) void* __stdcall LoadLibraryA(const char*);
+  extern "C" __declspec(dllimport) void* __stdcall GetProcAddress(void*, const char*);
+  #define HUC_HMODULE void*
+  #else
+  #define HUC_HMODULE HMODULE
+  #endif
+  #ifndef RTLD_NOW
+    #define RTLD_NOW 0
+    #define RTLD_LOCAL 0
+  #endif
+  static inline void* huc_dlopen(const char* f, int) { return (void*)LoadLibraryA(f); }
+  static inline void* huc_dlsym(void* h, const char* n) { return (void*)GetProcAddress((HUC_HMODULE)h, n); }
+  static inline const char* huc_dlerror() { return "LoadLibrary failed"; }
+#else
+  #include <dlfcn.h>
+  #define huc_dlopen dlopen
+  #define huc_dlsym dlsym
+  #define huc_dlerror dlerror
+#endif
 extern "C" { extern u64 aresPcmRawSamples; }   //DIAG (docs/54: mcd/pcm.cpp)
 struct SapphireHuc {
   static constexpr u32 Ring = 0x1f0000 / 4;   //(entries)
@@ -51,19 +71,19 @@ struct SapphireHuc {
     if(getenv("ARES_HUC_LOG")) fprintf(stderr, "huchost: power (had %u pictures)\n", pictures);
     on = false; produced = 0; pictures = 0; pad = 0; samples = 0;
     auto so = getenv("ARES_HUCHOST"); if(!so) return;
-    void* h = dlopen(so, RTLD_NOW | RTLD_LOCAL);
-    if(!h) { fprintf(stderr, "huchost: %s\n", dlerror()); return; }
-    auto init = (int (*)(const char*, const char*))dlsym(h, "huchost_init");
-    frameFn = (int (*)(u16, const u32**))dlsym(h, "huchost_frame");
-    pcFn = (u32 (*)())dlsym(h, "huchost_pc"); pcAbove = false; pcLow = 0;
-    audioFn = (int (*)(const s16**))dlsym(h, "huchost_audio");
-    psgFn = (int (*)(const u16**))dlsym(h, "huchost_psg"); psgCount = 0;
-    pokeFn = (void (*)(u32, u8))dlsym(h, "huchost_poke");
-    peekFn = (u8 (*)(u32))dlsym(h, "huchost_peek");
-    warpFn = (void (*)(int))dlsym(h, "huchost_warp");
+    void* h = huc_dlopen(so, RTLD_NOW | RTLD_LOCAL);
+    if(!h) { fprintf(stderr, "huchost: %s\n", huc_dlerror()); return; }
+    auto init = (int (*)(const char*, const char*))huc_dlsym(h, "huchost_init");
+    frameFn = (int (*)(u16, const u32**))huc_dlsym(h, "huchost_frame");
+    pcFn = (u32 (*)())huc_dlsym(h, "huchost_pc"); pcAbove = false; pcLow = 0;
+    audioFn = (int (*)(const s16**))huc_dlsym(h, "huchost_audio");
+    psgFn = (int (*)(const u16**))huc_dlsym(h, "huchost_psg"); psgCount = 0;
+    pokeFn = (void (*)(u32, u8))huc_dlsym(h, "huchost_poke");
+    peekFn = (u8 (*)(u32))huc_dlsym(h, "huchost_peek");
+    warpFn = (void (*)(int))huc_dlsym(h, "huchost_warp");
     if(!getenv("ARES_HUC_PSGRING")) psgFn = nullptr;
     psgNow = getenv("ARES_HUC_PSGRING") && getenv("ARES_HUC_PSGRING")[0] == '2'; psgWw = psgWr = psgFw = psgFr = 0; psgVc = 0;
-    vramFn = (const u16* (*)())dlsym(h, "huchost_vram");
+    vramFn = (const u16* (*)())huc_dlsym(h, "huchost_vram");
     if(!init || !frameFn || !init(getenv("ARES_HUC_STATE"), getenv("ARES_HUC_TRACK"))) { fprintf(stderr, "huchost: not started\n"); return; }
     if(auto e = getenv("ARES_HUC_LEAD")) lead = atoi(e);
     pace = getenv("ARES_HUC_PACE") != nullptr; want = 0; credit = 0;
