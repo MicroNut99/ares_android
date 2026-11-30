@@ -1,7 +1,7 @@
 ares CD32X v1.16 - Sapphire CD32X's cart core (sapx) and its console timing (29 Nov 2026)
 
 - v1.16: **Sapphire CD32X's cart core modelled** (EverDrive rbf model `sapx`; MicroNut99/Sapphire_CD32X): Gate of Thunder's PC Engine CD core with the Arcade Card, the sector port, the CD RAM peek / poke, the save port (2 KB at bank 31 + 0x1000), the PSG ring, the pad after the unlock. **Fit 4** (the console kits v38-v43) is known by its SHA-256; the model is its step 2 (`SAPX_STEP=1` the older step). `SAPX_MASKS` / `SAPX_POKES` play a recording into it.
-- v1.16: README-CD32X: **Sapphire on the console against ares**: the picture rate close overall (0.95x) but 0.7-0.85x in the busiest scenes; the secondary SH2's palette choice is late for the master in 71 % of the console's pictures against 52 % in ares - the secondary finishes later against the master on the console.
+- v1.16: README-CD32X: **Sapphire on the console against ares**: with `ARES_32X_TIMING=everdrive` the picture rate is within ~5 % overall (`console` ~5 % fast) but the console is 0.75-0.9x in the busiest scenes; the secondary SH2's palette choice is late for the master in 71 % of the console's pictures against 55 % in ares - the secondary finishes later against the master on the console.
 - A green run here is never a console pass.
 
 ares CD32X v1.15 - R-Type Leo 32X MD+FX and Gunforce2 32X MD+FX's M92 cart core (28 Nov 2026)

@@ -593,30 +593,32 @@ Hurrican's own console readings since P1 (the P1 row in "The data used" is still
 
 ### Sapphire CD32X on the console against ares: the two SH2s (29 Nov 2026)
 
-Sapphire CD32X (MicroNut99/Sapphire_CD32X, v42/v43; the cart core fit 4, modelled as `sapx` since v1.16): the cart's
-FPGA runs the PC Engine CD game; the **secondary SH2** turns the PC Engine's background into the Genesis plane's list
-and chooses which palettes the 32X draws; the **master SH2** reads that choice and draws the sprites and the 32X cells;
-the 68000 runs the list. Console: five videos of v42 (owner, 29 Nov, 519 s of play between his STATUS pages; pictures
-counted from a 30 fps capture). ares: v43 (the same program but three glitch fixes, the same rate as v42 in ares, 21.3 /
-21.1 pictures a second in stage 1) through the port's recording `playL` (77,948 PC Engine frames, stages 1-5), `ARES_32X_TIMING=console`.
-The console's play and the recording are not the same play: the rates compare scenes, the two ratios the timing.
+Sapphire CD32X (MicroNut99/Sapphire_CD32X; the cart core fit 4, modelled as `sapx` since v1.16 and known by its SHA-256):
+the cart's FPGA runs the PC Engine CD game; the **secondary SH2** turns the PC Engine's background into the Genesis
+plane's list and chooses which palettes the 32X draws; the **master SH2** reads that choice and draws the sprites and the
+32X cells; the 68000 runs the list. Console: five videos of v42 (owner, 29 Nov; 519 s of play between his STATUS pages,
+pictures counted from a 30 fps capture). ares: v43 (v42 and three glitch fixes; the same stage 1 rate as v42 in ares)
+through the port's recording `playL` (77,948 PC Engine frames, stages 1-5), `ares-headless --machine cd32x` with the
+EverDrive and `SAPX_MASKS` / `SAPX_POKES`. The console's play is not the recording's: the rates compare scenes; LATE and
+the re-reads compare the timing.
 
-| What | Console (v42) | ares v1.16, console timing (v43) | Console / ares |
-|---|---|---|---|
-| pictures a second, all play | 20.2 | 21.2 | ~0.95 |
-| the first stage (city) | 15.1-19.4 | 21.3 | 0.7-0.9 |
-| the forest stage | 20.7-22.4 | 21.0 | ~1.0 |
-| the space stage (asteroids, the base) | 14.8-16.6 | 19.9 | 0.75-0.85 |
-| **LATE**: pictures in which the master read the palette choice before the secondary had made it | **71 %** (31-108 % by stretch) | **52 %** (49-56 % by stage) | **1.37** |
-| pictures read twice (the game wrote meanwhile; the master's re-read) | 50 % (31-85 %) | 55 % (45-59 %) | ~0.9 |
-| PC Engine frames a second (the cart) | 58-61 | 60 | 1.0 |
+| What | Console (v42) | ares `console` | ares `everdrive` | Console / everdrive |
+|---|---|---|---|---|
+| pictures a second, all play | 20.2 | 21.3 | 19.4 | ~1.04 |
+| the first stage (the city) | 15.1-19.4 | 21.3 | 20.4 | 0.75-0.95 |
+| the forest stage | 20.7-22.4 | 21.0 | 19.1 | 1.1-1.2 |
+| the space stage (asteroids, the base) | 14.8-16.6 | 19.9 | 18.7 | 0.8-0.9 |
+| **LATE**: pictures in which the master read the palette choice before the secondary had made it | **71 %** (31-108 % by stretch) | 52 % (49-56 % by stage) | 55 % (51-59 %) | **1.29** |
+| pictures read twice (the game wrote meanwhile) | 50 % (31-85 %) | 55 % (45-59 %) | 52 % (42-61 %) | ~0.96 |
+| PC Engine frames a second (the cart) | 58-61 | 60 | 60 | 1.0 |
 
-**What it shows:** the secondary SH2's job (the list, the palette choice: SDRAM tables, reads of the cart's VRAM copy,
-writes to the cart) **finishes later against the master's on the console than in ares**: LATE 71 % against 52 %. Either the
-secondary is slower on the console (cart reads while the master also reads the cart and writes the frame buffer - the
-contention section above: ares too fast when both SH2s use the cart bus) or the master is faster. The picture rate is close
-overall but up to 0.7x in the busiest scenes. For a model change: the secondary's cart reads while the master reads the
-cart (the sapx window, bank 26) or writes the frame buffer. Sources: Sapphire_CD32X `docs/115`, `docs/117`.
+**What it shows:** "everdrive" is the closer preset for this cart (overall rate within ~5 %; "console" is ~5 % fast), but
+in the busiest scenes the console is still 0.75-0.9x of it, and **the secondary SH2 finishes later against the master on
+the console**: LATE 71 % against 55 %. The secondary's job is SDRAM tables, reads of the cart core's window (bank 26: the
+VRAM copy, the stamps) and writes to the cart, while the master reads the same window and writes the frame buffer. The
+`sapx` window is not an `sh2Window()` (no `win` cost): the next thing to try for this cart is the window's reads at the
+cost the M92 window measured, and the secondary's cart reads while the master writes the frame buffer. Sources:
+Sapphire_CD32X `docs/115`, `docs/117`.
 
 ### Build commands
 
