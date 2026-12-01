@@ -158,7 +158,7 @@ struct EverDrivePro : Interface {
   };
   static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "ordbg", "orfx", "cartfx-hur", "cartfx-oj", "cartfx-stx",
                                                "cartfx-hur8", "cartfx-oj8", "cartfx-stx8",
-                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "sapx"};    //the models this board has (more as cores are added)
+                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx"};    //the models this board has (more as cores are added)
 
   auto identifyRbf() -> void {
     rbfModel = "";
@@ -935,6 +935,11 @@ struct EverDrivePro : Interface {
   bool mxSt2 = false, mxCoarse = false;
   u16 mxSumHi[3][224] = {};
   bool mxSt3 = false, mxKeep = false, mxFresh = true, mxKovf = false; u32 mxGen = 0, mxKn = 1; std::vector<u16> mxKnum = std::vector<u16>(32768, 0); u16 mxKpal[256] = {};
+  //(st4, Super Turrican 2 docs/24: fit 13 - the Genesis plane: the SNES's layers masked by + 0x40400 + (m << 1); its VRAM
+  //at + 0x20000 + 2w, CGRAM at + 0x4A000 + 2i, 16 register words at + 0x4A200 (docs/24's table), the log of the 4-bit
+  //tiles written (VRAM word address >> 4) at + 0x4C000 + 2i, 1,024, its write pointer at + 0x4A220. The fit word 0x530D)
+  bool mxSt4 = false; u8 mxBgMask = 0x1f; std::vector<u16> mxVram = std::vector<u16>(32768, 0), mxVramWas = std::vector<u16>(32768, 0);
+  u16 mxCg[256] = {}, mxRegs[16] = {}, mxVlog[1024] = {}; u32 mxVlogWp = 0;
   bool mxFit9 = false;                      //(fit 9, docs/11: the picture as runs too, at + 0xE400; their count at + 0xE202)                      //(fit 8, docs/08: register word 7 the song word; the sound log filled)
   u16 mxMus = 0, mxLog[512] = {}; u32 mxLogWp = 0; std::vector<u16> mxQ; u32 mxQd = 0, mxSlice = 0;                      //(fit 7, docs/07: 8 bits a pixel, its palette at + 0xE000, the count at + 0xE200)
   struct Mx {
@@ -982,6 +987,7 @@ struct EverDrivePro : Interface {
     int pid = ::fork();
     if(pid == 0) {
       dup2(a[0], 0); dup2(b[1], 1); close(a[1]); close(b[0]);
+      if(mxSt4) setenv("ST_V2", "1", 1);
       execl(ref, ref, (const char*)rom, "--serve", (char*)nullptr);
       _exit(127);
     }
@@ -993,10 +999,11 @@ struct EverDrivePro : Interface {
   auto mxRunFrame() -> void {               //one SNES frame: its picture to a buffer neither the newest nor the locked one
     if(!mx.to || mx.dead) return;
     if(mx.reset) { mx.frames = 0; mx.frontFrame = 0; mx.front = 3; }   //(the engine's counters start again, as its run going low)
-    u8 p[4] = {(u8)mx.pad, (u8)(mx.pad >> 8), (u8)(mx.reset ? 1 : 0), (u8)(mx.pokes.size() / 4)};
+    u8 p[6] = {(u8)mx.pad, (u8)(mx.pad >> 8), (u8)(mx.reset ? 1 : 0), (u8)(mx.pokes.size() / 4), mxBgMask, 0};
     mx.reset = false;
     u16* d = mxPic.data() + mx.wbuf * 57344; bool dropped = false;
-    bool ok = fwrite(p, 1, 4, mx.to) == 4 && (mx.pokes.empty() || fwrite(mx.pokes.data(), 1, mx.pokes.size(), mx.to) == mx.pokes.size());
+    const u32 hn = mxSt4 ? 6 : 4;
+    bool ok = fwrite(p, 1, hn, mx.to) == hn && (mx.pokes.empty() || fwrite(mx.pokes.data(), 1, mx.pokes.size(), mx.to) == mx.pokes.size());
     mx.pokes.clear();
     if(!ok || fflush(mx.to) || fread(d, 2, 57344, mx.from) != 57344) {
       print("[EverDrive PRO] mmx: the SNES process stopped\n"); mx.dead = true; return;
@@ -1008,6 +1015,13 @@ struct EverDrivePro : Interface {
       for(u32 k = mxQd; k < mxQ.size(); k++) { mxLog[mxLogWp] = mxQ[k]; mxLogWp = (mxLogWp + 1) & 511; }   //(the last frame's rest)
       mxQ.clear(); mxQd = 0;
       for(u32 k : range(h[1])) { u16 e; if(fread(&e, 2, 1, mx.from) != 1) break; mxQ.push_back((e & 0x0fff) | ((mx.frames & 15) << 12)); }
+    }
+    if(mxSt4) {   //(docs/24: VRAM, CGRAM, the registers; the tiles written this frame into the log)
+      if(fread(mxVram.data(), 2, 32768, mx.from) != 32768 || fread(mxCg, 2, 256, mx.from) != 256 || fread(mxRegs, 2, 16, mx.from) != 16) {
+        print("[EverDrive PRO] mmx: the SNES process stopped\n"); mx.dead = true; return;
+      }
+      for(u32 t : range(2048)) if(::memcmp(&mxVram[t * 16], &mxVramWas[t * 16], 32)) { mxVlog[mxVlogWp] = t; mxVlogWp = (mxVlogWp + 1) & 1023; }
+      mxVramWas = mxVram;
     }
     if(mxFit7) {   //(the engine's numbering: colours 1-255 in the order met, line by line; 0 the border; past 255: 255)
       static u16 tmp[57344]; ::memcpy(tmp, d, sizeof tmp); static u32 sums[224];
@@ -1069,7 +1083,7 @@ struct EverDrivePro : Interface {
       dxSync();
       if(off >> 1 == 0x40080 >> 1 && !mx.on) mxStart();
       u32 k = off >> 1 & 7;
-      value = (n16)(k == 0 ? (u32)mx.frontFrame : k == 1 ? mx.front : k == 2 ? (u32)mx.frames : k == 3 ? mxLogWp : k == 4 ? 0x4d58u : k == 6 && mxSt3 ? 0x530cu : k == 6 && mxSt2 ? 0x530bu : k == 6 && mxFit9 ? 0x0609u : k == 6 && mxFit8 ? 0x0608u
+      value = (n16)(k == 0 ? (u32)mx.frontFrame : k == 1 ? mx.front : k == 2 ? (u32)mx.frames : k == 3 ? mxLogWp : k == 4 ? 0x4d58u : k == 6 && mxSt4 ? 0x530du : k == 6 && mxSt3 ? 0x530cu : k == 6 && mxSt2 ? 0x530bu : k == 6 && mxFit9 ? 0x0609u : k == 6 && mxFit8 ? 0x0608u
                     : k == 6 && mxFit7 ? 0x0607u : k == 6 && mxFit6 ? 0x0606u : k == 7 && mxFit8 ? (u32)mxMus : 0u);
       return true;
     }
@@ -1085,6 +1099,14 @@ struct EverDrivePro : Interface {
       return false;
     }
     if(off >= 0x40100 && off < 0x40200) { dxSync(); mx.lock = off >> 1 & 3; return false; }
+    if(mxSt4) {
+      if(off >= 0x20000 && off < 0x30000) { value = mxVram[(off - 0x20000) >> 1]; return true; }
+      if(off >= 0x4a000 && off < 0x4a200) { value = mxCg[(off >> 1) & 255]; return true; }
+      if(off >= 0x4a200 && off < 0x4a220) { value = mxRegs[(off >> 1) & 15]; return true; }
+      if(off == 0x4a220) { value = (n16)mxVlogWp; return true; }
+      if(off >= 0x4c000 && off < 0x4c800) { value = mxVlog[(off >> 1) & 1023]; return true; }
+      if(off >= 0x40400 && off < 0x40440) { mxBgMask = off >> 1 & 0x1f; return false; }
+    }
     if(off >= 0x60000 && off < 0x68000) {
       if(mx.on) {
         u16 np = off >> 1 & 0xfff;
@@ -1209,15 +1231,16 @@ struct EverDrivePro : Interface {
     shfx = rbfModel == "shfx";
     m92fx = rbfModel == "m92";
     tbOn = rbfModel == "tomba" || rbfModel == "tomba11";
-    mxOn = rbfModel == "mmx" || rbfModel == "mmx5" || rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3";
-    mxFit6 = rbfModel == "mmx" || rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3";
-    mxFit7 = rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3";
-    mxFit8 = rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3";
-    mxFit9 = rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3";
-    mxSt3 = rbfModel == "st3";   //(fit 12: the fit word 0x530C; a line's 32-bit sum at + 0xE204 + 2y / + 0x1BE00 + 2y, the keep bit + 0x4020C on /
+    mxOn = rbfModel == "mmx" || rbfModel == "mmx5" || rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3" || rbfModel == "st4";
+    mxFit6 = rbfModel == "mmx" || rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3" || rbfModel == "st4";
+    mxFit7 = rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3" || rbfModel == "st4";
+    mxFit8 = rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3" || rbfModel == "st4";
+    mxFit9 = rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3" || rbfModel == "st4";
+    mxSt4 = rbfModel == "st4"; mxBgMask = 0x1f;
+    mxSt3 = rbfModel == "st3" || mxSt4;   //(fit 12: the fit word 0x530C; a line's 32-bit sum at + 0xE204 + 2y / + 0x1BE00 + 2y, the keep bit + 0x4020C on /
                                  // + 0x4020E off, + 0xE200 = {the table's starts, past 255, the next number}, the runs' room 0x6C00 words)
     mxKeep = false; mxGen = 0; mxFresh = true; mxKn = 1; mxKovf = false; std::fill(mxKnum.begin(), mxKnum.end(), 0);
-    mxSt2 = rbfModel == "st2" || rbfModel == "st3";   //(Super Turrican 2 32X MD+FX fit 11: fit word 0x530B, the coarse-colour bit at + 0x40208 on / + 0x4020A off)
+    mxSt2 = rbfModel == "st2" || rbfModel == "st3" || rbfModel == "st4";   //(Super Turrican 2 32X MD+FX fit 11: fit word 0x530B, the coarse-colour bit at + 0x40208 on / + 0x4020A off)
     mxCoarse = false;   //(fit 5, 'mmx5': no hold, reset or poke; register word 6 is its held-tick count)
     if(mxOn) mxPic.assign(3 * 57344, 0);
     tbW3 = rbfModel == "tomba11";
