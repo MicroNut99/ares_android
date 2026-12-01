@@ -940,6 +940,7 @@ struct EverDrivePro : Interface {
   //tiles written (VRAM word address >> 4) at + 0x4C000 + 2i, 1,024, its write pointer at + 0x4A220. The fit word 0x530D)
   bool mxSt4 = false; u8 mxBgMask = 0x1f; std::vector<u16> mxVram = std::vector<u16>(32768, 0), mxVramWas = std::vector<u16>(32768, 0);
   u16 mxCg[256] = {}, mxRegs[16] = {}, mxVlog[1024] = {}; u32 mxVlogWp = 0;
+  u16 mxRing[8][912] = {};   //(each SNES frame's 16 register words + BG1 H, BG2 H, BG1 V, BG2 V a line, by the frame's low 3 bits: + 0x50000 + k x 0x800)
   bool mxFit9 = false;                      //(fit 9, docs/11: the picture as runs too, at + 0xE400; their count at + 0xE202)                      //(fit 8, docs/08: register word 7 the song word; the sound log filled)
   u16 mxMus = 0, mxLog[512] = {}; u32 mxLogWp = 0; std::vector<u16> mxQ; u32 mxQd = 0, mxSlice = 0;                      //(fit 7, docs/07: 8 bits a pixel, its palette at + 0xE000, the count at + 0xE200)
   struct Mx {
@@ -1017,11 +1018,12 @@ struct EverDrivePro : Interface {
       for(u32 k : range(h[1])) { u16 e; if(fread(&e, 2, 1, mx.from) != 1) break; mxQ.push_back((e & 0x0fff) | ((mx.frames & 15) << 12)); }
     }
     if(mxSt4) {   //(docs/24: VRAM, CGRAM, the registers; the tiles written this frame into the log)
-      if(fread(mxVram.data(), 2, 32768, mx.from) != 32768 || fread(mxCg, 2, 256, mx.from) != 256 || fread(mxRegs, 2, 16, mx.from) != 16) {
+      if(fread(mxVram.data(), 2, 32768, mx.from) != 32768 || fread(mxCg, 2, 256, mx.from) != 256 || fread(mxRegs, 2, 16, mx.from) != 16 || fread(&mxRing[mx.frames & 7][16], 2, 896, mx.from) != 896) {
         print("[EverDrive PRO] mmx: the SNES process stopped\n"); mx.dead = true; return;
       }
       for(u32 t : range(2048)) if(::memcmp(&mxVram[t * 16], &mxVramWas[t * 16], 32)) { mxVlog[mxVlogWp] = t; mxVlogWp = (mxVlogWp + 1) & 1023; }
       mxVramWas = mxVram;
+      ::memcpy(mxRing[mx.frames & 7], mxRegs, 32);
     }
     if(mxFit7) {   //(the engine's numbering: colours 1-255 in the order met, line by line; 0 the border; past 255: 255)
       static u16 tmp[57344]; ::memcpy(tmp, d, sizeof tmp); static u32 sums[224];
@@ -1041,6 +1043,7 @@ struct EverDrivePro : Interface {
       }
       for(u32 k = 1; k < n; k++) d[0x7000 + k] = mxKpal[k];   //(the whole palette with each picture)
       d[0x7100] = (mxSt3 ? (mxGen & 127) << 9 : 0) | (ovf ? 0x100 : 0) | (n & 0xff);
+      if(mxSt4) d[0x71f0] = mxBgMask;   //(docs/24: the layers this picture was drawn with, + 0xE3E0)
       dropped = mxSt3 && mxKeep && ovf && !mxFresh;
       if(!mxKeep || ovf || !mxSt3) { std::fill(num.begin(), num.end(), 0); n = 1; ovf = false; mxGen++; mxFresh = true; } else mxFresh = false;
       if(mxFit9) {   //(the engine's runs: line y's table entry 0x100 + the words before it; 32 border pixels, its runs of at most
@@ -1105,6 +1108,7 @@ struct EverDrivePro : Interface {
       if(off >= 0x4a200 && off < 0x4a220) { value = mxRegs[(off >> 1) & 15]; return true; }
       if(off == 0x4a220) { value = (n16)mxVlogWp; return true; }
       if(off >= 0x4c000 && off < 0x4c800) { value = mxVlog[(off >> 1) & 1023]; return true; }
+      if(off >= 0x50000 && off < 0x54000 && (off & 0x7ff) < 912 * 2) { value = mxRing[(off >> 11) & 7][(off & 0x7ff) >> 1]; return true; }
       if(off >= 0x40400 && off < 0x40440) { mxBgMask = off >> 1 & 0x1f; return false; }
     }
     if(off >= 0x60000 && off < 0x68000) {
