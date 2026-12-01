@@ -1021,8 +1021,8 @@ struct EverDrivePro : Interface {
       if(fread(mxVram.data(), 2, 32768, mx.from) != 32768 || fread(mxCg, 2, 256, mx.from) != 256 || fread(mxRegs, 2, 16, mx.from) != 16 || fread(&mxRing[mx.frames & 7][16], 2, 896, mx.from) != 896) {
         print("[EverDrive PRO] mmx: the SNES process stopped\n"); mx.dead = true; return;
       }
-      for(u32 t : range(2048)) if(::memcmp(&mxVram[t * 16], &mxVramWas[t * 16], 32)) { mxVlog[mxVlogWp] = t; mxVlogWp = (mxVlogWp + 1) & 1023; }
-      mxVramWas = mxVram;
+      u16 vn = 0; if(fread(&vn, 2, 1, mx.from) != 1) { mx.dead = true; return; }   //(the frame's VRAM writes as the engine logs them: a write's tile unless the entry before has it)
+      for(u32 k : range(vn)) { u16 t; if(fread(&t, 2, 1, mx.from) != 1) { mx.dead = true; return; } mxVlog[mxVlogWp & 1023] = t; mxVlogWp = (mxVlogWp + 1) & 0xffff; }   //(the pointer runs on: 16 bits, the entry its low 10 - a reader more than 1,024 behind knows it lost some)
       ::memcpy(mxRing[mx.frames & 7], mxRegs, 32);
     }
     if(mxFit7) {   //(the engine's numbering: colours 1-255 in the order met, line by line; 0 the border; past 255: 255)
