@@ -936,10 +936,11 @@ struct EverDrivePro : Interface {
   u16 mxSumHi[3][224] = {};
   bool mxSt3 = false, mxKeep = false, mxFresh = true, mxKovf = false; u32 mxGen = 0, mxKn = 1; std::vector<u16> mxKnum = std::vector<u16>(32768, 0); u16 mxKpal[256] = {};
   //(st4, Super Turrican 2 docs/24: fit 13 - the Genesis plane: the SNES's layers masked by + 0x40400 + (m << 1); its VRAM
-  //at + 0x20000 + 2w, CGRAM at + 0x4A000 + 2i, 16 register words at + 0x4A200 (docs/24's table), the log of the 4-bit
-  //tiles written (VRAM word address >> 4) at + 0x4C000 + 2i, 1,024, its write pointer at + 0x4A220. The fit word 0x530D)
-  bool mxSt4 = false; u8 mxBgMask = 0x1f; std::vector<u16> mxVram = std::vector<u16>(32768, 0), mxVramWas = std::vector<u16>(32768, 0);
-  u16 mxCg[256] = {}, mxRegs[16] = {}, mxVlog[1024] = {}; u32 mxVlogWp = 0;
+  //at + 0x20000 + 2w, CGRAM at + 0x4A000 + 2i, 16 register words at + 0x4A200 (docs/24's table), the tiles written (VRAM
+  //word address >> 4) as bits at + 0x4C000 + 2i (128 words, a read clears its word; docs/25), each frame's 16 register words
+  //at + 0x50000 + (f & 7) x 0x800. The fit word 0x530D)
+  bool mxSt4 = false; u8 mxBgMask = 0x1f; std::vector<u16> mxVram = std::vector<u16>(32768, 0);
+  u16 mxCg[256] = {}, mxRegs[16] = {}, mxDirty[128] = {};   //(fit 13: a bit a VRAM tile written - word i bit b: tile 16i + b; a read returns a word and clears it)
   u16 mxRing[8][912] = {};   //(each SNES frame's 16 register words + BG1 H, BG2 H, BG1 V, BG2 V a line, by the frame's low 3 bits: + 0x50000 + k x 0x800)
   bool mxFit9 = false;                      //(fit 9, docs/11: the picture as runs too, at + 0xE400; their count at + 0xE202)                      //(fit 8, docs/08: register word 7 the song word; the sound log filled)
   u16 mxMus = 0, mxLog[512] = {}; u32 mxLogWp = 0; std::vector<u16> mxQ; u32 mxQd = 0, mxSlice = 0;                      //(fit 7, docs/07: 8 bits a pixel, its palette at + 0xE000, the count at + 0xE200)
@@ -1022,7 +1023,7 @@ struct EverDrivePro : Interface {
         print("[EverDrive PRO] mmx: the SNES process stopped\n"); mx.dead = true; return;
       }
       u16 vn = 0; if(fread(&vn, 2, 1, mx.from) != 1) { mx.dead = true; return; }   //(the frame's VRAM writes as the engine logs them: a write's tile unless the entry before has it)
-      for(u32 k : range(vn)) { u16 t; if(fread(&t, 2, 1, mx.from) != 1) { mx.dead = true; return; } mxVlog[mxVlogWp & 1023] = t; mxVlogWp = (mxVlogWp + 1) & 0xffff; }   //(the pointer runs on: 16 bits, the entry its low 10 - a reader more than 1,024 behind knows it lost some)
+      for(u32 k : range(vn)) { u16 t; if(fread(&t, 2, 1, mx.from) != 1) { mx.dead = true; return; } mxDirty[(t >> 4) & 127] |= 1 << (t & 15); }
       ::memcpy(mxRing[mx.frames & 7], mxRegs, 32);
     }
     if(mxFit7) {   //(the engine's numbering: colours 1-255 in the order met, line by line; 0 the border; past 255: 255)
@@ -1106,8 +1107,7 @@ struct EverDrivePro : Interface {
       if(off >= 0x20000 && off < 0x30000) { value = mxVram[(off - 0x20000) >> 1]; return true; }
       if(off >= 0x4a000 && off < 0x4a200) { value = mxCg[(off >> 1) & 255]; return true; }
       if(off >= 0x4a200 && off < 0x4a220) { value = mxRegs[(off >> 1) & 15]; return true; }
-      if(off == 0x4a220) { value = (n16)mxVlogWp; return true; }
-      if(off >= 0x4c000 && off < 0x4c800) { value = mxVlog[(off >> 1) & 1023]; return true; }
+      if(off >= 0x4c000 && off < 0x4c100) { value = mxDirty[(off >> 1) & 127]; mxDirty[(off >> 1) & 127] = 0; return true; }   //(read and cleared)
       if(off >= 0x50000 && off < 0x54000 && (off & 0x7ff) < 912 * 2) { value = mxRing[(off >> 11) & 7][(off & 0x7ff) >> 1]; return true; }
       if(off >= 0x40400 && off < 0x40440) { mxBgMask = off >> 1 & 0x1f; return false; }
     }
