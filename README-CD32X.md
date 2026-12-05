@@ -7,7 +7,8 @@ the game into. Without it those discs stop at the boot splash in every emulator.
 ## Use (Windows)
 
 1. Download `ares-cd32x-windows-x64.zip` from this repository's **Releases**
-   (`cd32x-latest`), unzip, run `ares.exe`.
+   (`cd32x-latest`), unzip, run `ares.exe`. Keep the files of the zip together (`m92host.dll` beside
+   `ares.exe` is what R-Type Leo / Gunforce2 MD+FX need to play: see the EverDrive PRO section).
 2. Put your Sega CD BIOS files in the **`bios`** folder next to `ares.exe` as `bios_CD_U.bin`
    (US), `bios_CD_J.bin` (Japan) and `bios_CD_E.bin` (Europe): ares uses them by default.
    (Or set them in **Settings → Firmware → Mega CD**.) The 32X boot ROMs are built in.
@@ -103,7 +104,20 @@ it models what the configuration is.
 | krikzz's `map_ssf` (sha256 `00bb72f4...`; also what Quartus 25.1 Lite builds from his sources, byte for byte) | the SSF mapper - the same run, picture for picture (checked: Metal Slug v46, frame 2400 identical with and without it) |
 | krikzz's `map_smd`, `map_smd_cd`, `map_svp`, `map_mcd`, `SE` | recognised, not modelled: a warning, and ares runs the SSF mapper (the console would run that file) |
 | one of our own, with a `mega-pro.rbf.ares` beside it (one line: the model's name) | that model, when this build has it; otherwise the warning. Models so far: `ssf`, `dracx` (Dracula X CD32X), `gotx` (Gate of Thunder CD32X), `tomba` (Tomba CD32X) |
+| the M92 cores of R-Type Leo 32X MD+FX and Gunforce2 32X MD+FX (all 26 in the owner's kits to 5 Dec 2026: R-Type Leo to core 0x0209, Gun Force II to 0x0219) | model `m92`: **the game plays** (v1.17, below) |
 | anything else | the warning; the SSF mapper |
+
+#### R-Type Leo and Gun Force II play (v1.17, 5 Dec 2026)
+
+Put the kit's `.32X` and its `mega-pro.rbf` in one folder (as on the SD card) and load the `.32X`. The Windows zip has
+**`m92host.dll` beside `ares.exe`** (Linux: `bin/libm92host.so`): the Irem M92 board, built from FBNeo's M92 driver
+(`tools/m92host`; FBNeo's licence, non-commercial, in `m92host_FBNeo_license.txt`) with the cart's sound board. It
+reads the game from the kit's own cart file - **no ROM set is needed**, and the kit's patches are in what you play.
+The pad (player 1 and 2), the options menu (lives, difficulty, cheats, pause, reset), the sound commands (the
+effects and the CD music, with the tracks and `.cue` beside it as on the SD card) all reach the game. Without the
+library ares can only replay a recording (`M92_REPLAY`) and the game says there is no core. `ARES_M92HOST=<file>`
+names another library, `M92_LIVE=0` turns it off, `M92_TRACE=1` prints a line a second. FBNeo's M92 is not the
+cart's core: **a green run here is never a console pass.**
 
 The log says what it found: `[EverDrive PRO] mega-pro.rbf: krikzz map_ssf (the extended SSF mapper) (sha256
 00bb72f427bcc35b...): modelled as 'ssf'`. `--no-rbf` (headless) or `ARES_RBF=0` ignores the file. A port that

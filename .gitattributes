@@ -1,2 +1,3 @@
 # When archiving, export a version file containing tag/commit information
 cmake/common/.archive-version.json export-subst
+tools/m92host/** text eol=lf

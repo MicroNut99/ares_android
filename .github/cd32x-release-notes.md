@@ -1,3 +1,9 @@
+ares CD32X v1.17 - R-Type Leo 32X MD+FX and Gunforce2 32X MD+FX play (5 Dec 2026)
+
+- v1.17: **the M92 cart core plays the game** (EverDrive rbf model `m92`): with `m92host.dll` beside `ares.exe` (in this zip; Linux `bin/libm92host.so`) the board is no longer a replay - the Irem M92 runs (FBNeo's M92 driver with the cart's sound board, `tools/m92host`; FBNeo's licence, non-commercial: `m92host_FBNeo_license.txt`), from the kit's own `.32X` (no ROM set), at 60 frames a second of the console's time: the pad, player 2, the DIP switches, pause, reset, the pokes and the peek reach it; each frame is the cart writer's picture (numbered colours, the fixed palette past 255, packed past 35,840 runs); the sound commands go to the sound log (effects, MD+ music); the effects buffer (core 0x0218 / 0x0209) is read from the cart. The window answers as core 0x0219 (Gun Force II) or 0x0209 (R-Type Leo); `M92_VERSION=<hex>` another, `M92_LIVE=0` the replay.
+- v1.17: **every M92 core in the owner's kits is known by its SHA-256** (Gun Force II sd_v01 to core 0x0219, R-Type Leo core 0x0201 to 0x0209): before, the newer ones fell back to the plain SSF mapper and the game said there was no core.
+- A green run here is never a console pass.
+
 ares CD32X v1.16 - Sapphire CD32X's cart core (sapx) and its console timing (29 Nov 2026)
 
 - v1.16: **Sapphire CD32X's cart core modelled** (EverDrive rbf model `sapx`; MicroNut99/Sapphire_CD32X): Gate of Thunder's PC Engine CD core with the Arcade Card, the sector port, the CD RAM peek / poke, the save port (2 KB at bank 31 + 0x1000), the PSG ring, the pad after the unlock. **Fit 4** (the console kits v38-v43) is known by its SHA-256; the model is its step 2 (`SAPX_STEP=1` the older step). `SAPX_MASKS` / `SAPX_POKES` play a recording into it.

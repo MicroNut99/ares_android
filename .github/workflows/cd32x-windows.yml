@@ -28,7 +28,7 @@ jobs:
       uses: msys2/setup-msys2@40677d36a502eb2cf0fb808cc9dec31bf6152638
       with:
         msystem: clang64
-        install: make git cmake ccache ninja mingw-w64-clang-x86_64-clang
+        install: make git cmake ccache ninja python mingw-w64-clang-x86_64-clang
     - name: Checkout source code
       uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
@@ -42,10 +42,17 @@ jobs:
         ARES_PLATFORM_NAME: windows-x64
         CROSS_COMPILE: false
         TARGET_PRESET: windows-ci-mingw-native
+    - name: Build m92host (the M92 board for the EverDrive's m92 model; FBNeo's licence, tools/m92host)
+      run: |
+        bash tools/m92host/fetch_fbneo.sh fbneo-m92
+        CXX=clang++ CC=clang LF=-static bash tools/m92host/build.sh fbneo-m92 m92out windows
     - name: Package
       shell: pwsh
       run: |
         Copy-Item README-CD32X.md build/desktop-ui/rundir/
+        # m92host.dll beside ares.exe: R-Type Leo / Gunforce2 MD+FX play (EverDrive rbf model m92); FBNeo's licence with it
+        Copy-Item m92out/m92host.dll build/desktop-ui/rundir/
+        Copy-Item m92out/FBNeo_license.txt build/desktop-ui/rundir/m92host_FBNeo_license.txt
         # Systems\ ships next to ares.exe, so ares uses it from the first launch (RAM carts,
         # Sega CD backup RAM). Zips drop empty folders: give it a file.
         New-Item -ItemType Directory -Force build/desktop-ui/rundir/Systems | Out-Null

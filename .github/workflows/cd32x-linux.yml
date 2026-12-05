@@ -34,6 +34,10 @@ jobs:
       run: |
         cmake -S android/native -B build-headless -G Ninja -DCMAKE_BUILD_TYPE=Release -DARES_ANDROID_HARNESS=ON
         ninja -C build-headless ares-headless
+    - name: Build m92host (the M92 board for the EverDrive's m92 model; FBNeo's licence, tools/m92host)
+      run: |
+        bash tools/m92host/fetch_fbneo.sh fbneo-m92
+        bash tools/m92host/build.sh fbneo-m92 m92out linux
     - name: Package
       env:
         TAG: ${{ github.event.inputs.release_tag }}
@@ -43,6 +47,7 @@ jobs:
         cp -r build/rundir/* $P/
         rm -f $P/bin/sourcery
         cp build-headless/ares-headless $P/bin/
+        cp m92out/libm92host.so $P/bin/; cp m92out/FBNeo_license.txt $P/bin/m92host_FBNeo_license.txt
         strip $P/bin/ares $P/bin/ares-headless
         cp README-CD32X.md $P/
         mkdir -p $P/bin/Systems $P/bin/bios
@@ -58,6 +63,7 @@ jobs:
         printf '%s\n' "ares CD32X $TAG for Linux x64 (built from ${GITHUB_SHA::7} on Ubuntu 24.04, Release, generic x86-64)." "" \
           "  bin/ares            the emulator (GTK3 window): ./bin/ares" \
           "  bin/ares-headless   the scripted runner (the one the CD32X ports are tested with)" \
+          "  bin/libm92host.so   the M92 board: R-Type Leo / Gunforce2 MD+FX play (FBNeo's licence: bin/m92host_FBNeo_license.txt)" \
           "  bin/bios/           your Sega CD BIOS (bios_CD_U.bin ...), see bin/bios/README.txt" \
           "  bin/Systems/        RAM carts, EverDrive carts, backup RAM" \
           "  share/ares/         Database and Shaders (keep share/ next to bin/)" "" \
