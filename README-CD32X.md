@@ -109,7 +109,9 @@ it models what the configuration is.
 
 #### R-Type Leo and Gun Force II play (v1.17, 5 Dec 2026)
 
-Put the kit's `.32X` and its `mega-pro.rbf` in one folder (as on the SD card) and load the `.32X`. The Windows zip has
+Put the kit's `.32X` and its `mega-pro.rbf` in one folder (as on the SD card) and load the `.32X` (**Load → Mega 32X**): a
+`SEGA SSF` ROM with a `mega-pro.rbf` beside it goes into the Mega EverDrive PRO by itself, whatever cart Settings → Options
+has (before v1.17 a plain 32X ROM was always a normal cartridge, and the game said NO M92 CORE IN THE CART). The Windows zip has
 **`m92host.dll` beside `ares.exe`** (Linux: `bin/libm92host.so`): the Irem M92 board, built from FBNeo's M92 driver
 (`tools/m92host`; FBNeo's licence, non-commercial, in `m92host_FBNeo_license.txt`) with the cart's sound board. It
 reads the game from the kit's own cart file - **no ROM set is needed**, and the kit's patches are in what you play.

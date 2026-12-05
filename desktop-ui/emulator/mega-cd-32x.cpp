@@ -45,10 +45,10 @@ auto ramCartLocation(u32 slot, u32 type) -> string {
 //the 16 MB cart `slot` (1-9), from its file; a new cart is blank (0xff). `launcher`: the ROM a
 //Mega EverDrive PRO boots first (type 1 only); none: the disc boots. Also used by Mega 32X:
 //a ROM loaded first goes into the EverDrive PRO chosen in Settings > Options.
-auto makeRamCartPak(u32 slot, const std::vector<u8>& launcher, string& cartFile, const string& launcherPath) -> std::shared_ptr<vfs::directory> {
+auto makeRamCartPak(u32 slot, const std::vector<u8>& launcher, string& cartFile, const string& launcherPath, s32 forceType) -> std::shared_ptr<vfs::directory> {
   if(slot < 1 || slot > 9) slot = 1;
   const u32 size = 16_MiB;
-  u32 type = settings.megadrive.ramCartType;
+  u32 type = forceType >= 0 ? (u32)forceType : settings.megadrive.ramCartType;
   cartFile = ramCartLocation(slot, type);
   auto ramCart = std::make_shared<vfs::directory>();
   ramCart->setAttribute("title", type == 1 ? "Mega EverDrive PRO" : "RAM Cart");
@@ -72,6 +72,9 @@ auto makeRamCartPak(u32 slot, const std::vector<u8>& launcher, string& cartFile,
         ramCart->append("mega-pro.rbf", rbf);
         if(auto side = file::read({dir, "mega-pro.rbf.ares"}); !side.empty()) ramCart->append("mega-pro.rbf.ares", side);
       }
+      //MD+: a .cue of the same name beside it - the EverDrive's OS turns MD+ on (everdrive-pro.cpp, mdp.hpp)
+      string cue{dir, Location::prefix(launcherPath), ".cue"};
+      if(file::exists(cue)) ramCart->setAttribute("mdpCue", cue);
     }
   }
   std::vector<u8> memory(size, 0xff);
@@ -94,7 +97,7 @@ auto MegaCD32X::makeRamCart(u32 slot) -> void {
   if(settings.megadrive.ramCartType == 1 && settings.megadrive.ramCartLauncher) {
     launcher = file::read(settings.megadrive.ramCartLauncher);
   }
-  ramCart = makeRamCartPak(slot, launcher, ramCartFile, settings.megadrive.ramCartLauncher);
+  ramCart = makeRamCartPak(slot, launcher, ramCartFile, settings.megadrive.ramCartLauncher, -1);
 }
 
 auto MegaCD32X::saveRamCart() -> void {

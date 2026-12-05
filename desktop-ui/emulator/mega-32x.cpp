@@ -1,5 +1,5 @@
 //mega-cd-32x.cpp: the RAM cart / Mega EverDrive PRO from Settings > Options
-auto makeRamCartPak(u32 slot, const std::vector<u8>& launcher, string& cartFile, const string& launcherPath) -> std::shared_ptr<vfs::directory>;
+auto makeRamCartPak(u32 slot, const std::vector<u8>& launcher, string& cartFile, const string& launcherPath, s32 forceType = -1) -> std::shared_ptr<vfs::directory>;
 auto saveRamCartPak(std::shared_ptr<vfs::directory> ramCart, const string& cartFile) -> void;
 
 struct Mega32X : Emulator {
@@ -103,6 +103,21 @@ auto Mega32X::load() -> LoadResult {
     system = mia::System::create("Mega 32X");
     result = system->load();
     if(result != successful) return result;
+
+    //(v1.17) a "SEGA SSF" 32X ROM with no disc goes into the Mega EverDrive PRO when that cart is chosen in
+    //Settings > Options, or when a mega-pro.rbf sits beside it - the EverDrive menu loads the file of that name
+    //from the ROM's folder (R-Type Leo / Gunforce2 MD+FX, OutRun, Super Hang-On FX: their cores, MD+ with the
+    //.cue beside it). Before, a plain 32X ROM was always a normal cartridge: those games found no core.
+    ramCart.reset();
+    ramCartFile = {};
+    if(auto fp = game->pak->read("program.rom"); fp && fp->size() >= 0x200
+    && !memory::compare(fp->data() + 0x100, "SEGA SSF", 8)) {
+      bool rbf = file::exists({Location::path(configuration.game), "mega-pro.rbf"});
+      if(rbf || (settings.megadrive.ramCart && settings.megadrive.ramCartType == 1)) {
+        std::vector<u8> rom(fp->data(), fp->data() + fp->size());
+        ramCart = makeRamCartPak(settings.megadrive.ramCartSlot, rom, ramCartFile, configuration.game, 1);
+      }
+    }
   }
 
   ares::MegaDrive::option("Recompiler", !settings.general.forceInterpreter);
