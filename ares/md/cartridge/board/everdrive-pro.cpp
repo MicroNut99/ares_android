@@ -153,6 +153,34 @@ struct EverDrivePro : Interface {
     {"13f1103661d46b2329393db2799290ea2703a9abea767f7960b10ae33a10e063", "Mega Man X CD32X fit 8", "mmx8"},
     //fit 9 (MegaManX_CD32X docs/11, 23 Nov 2026): + each picture as runs for the 32X VDP's mode 3 (rbf md5 875d31d1)
     {"bb5db4e23b22e6bafc4d27c6cf2e04e00587dc0453b892c5e0bfb1317e08cd4c", "Mega Man X CD32X fit 9", "mmx9"},
+    //R-Type Leo 32X MD+FX / Gunforce2 32X MD+FX: their M92 cores as the owner's kits carry them (5 Dec 2026) - model 'm92'
+    //(with m92host: the game itself, m92fx_board.h LIVE; without it the replay)
+    {"6fd51999ec05def63b50da93cd91a9264360e605ab403bf724f8a3869bba4bef", "Gun Force II sd_v01's M92 core", "m92"},
+    {"aefbbf378c04d9d6b99c3a6bf0b15fffd51dfbd2da951ba1891980b7ea6b6233", "Gun Force II sd_v02's M92 core", "m92"},
+    {"7c1653cb5aca539abba7a662f2e207bd10321048745eb71aabb363dc6a336982", "Gun Force II sd_v03's M92 core", "m92"},
+    {"a5c58f1032e552075bd96d0e0ecda9f0862c19f9c21211060d98e4d3fada24e2", "Gun Force II sd_v06's M92 core", "m92"},
+    {"7db589495d3c1e02fa3fcc11f9970fdfb10b3433783c1750402a988efbb9b8d1", "Gun Force II fit 16's M92 core", "m92"},
+    {"57e8f3e5f80218c4f8a7028677e11eb75336f8a47c568873abb6465e8822e42d", "Gun Force II core 0x0215's M92 core", "m92"},
+    {"1fa0477c3e8695b8637e9cb355f8a0aded92f658587ef3db4c853e4eba019ce1", "Gun Force II core 0x0217's M92 core", "m92"},
+    {"28557dc3c3baea3683bb21c3c7dca75940ae98152438d8c8fa87c4ae4a5160ec", "Gun Force II fit 18Lg's M92 core", "m92"},
+    {"eedcb651b18e76b52e248346337955e1d707165481a257ed03dd808bf8fb5f20", "Gun Force II fit 19g's M92 core", "m92"},
+    {"6df165425f7f6183a1c481c1b6e47551d3828e5c0850ab468d280f9ee1db95bd", "Gun Force II fit 20g (read)'s M92 core", "m92"},
+    {"6ad2b67dd2a82d534acab0833806efa215a7803b95875b6e062cffde0e746189", "Gun Force II fit 20g (write)'s M92 core", "m92"},
+    {"f12382f6ce369936530a6ff2532060f9b7d3f3992221265e06e27d9bd579dc46", "Gun Force II fit 21g's M92 core", "m92"},
+    {"60cb49a02e501fc861d1f7a1e75f8d2952823f382ed381d2843f69a703b5c138", "Gun Force II fit 22g seed 3's M92 core", "m92"},
+    {"379404bd0100521bf02bd4fc55fde11c5f190925967c01f7bf53de2778cf152a", "Gun Force II fit 21g seed 5's M92 core", "m92"},
+    {"700bd68bbd058dfbc000db45c020960cc767e0f55ef9334ff0089931175918a1", "Gun Force II core 0x0218 seed 2's M92 core", "m92"},
+    {"b346fc493643b5cd0b222d0dbb1f08b56be6e49b73cc46594a6e265dda87510c", "Gun Force II core 0x0219 seed 2's M92 core", "m92"},
+    {"68d4d3ecc690332388cc581e987bed8567337b08bc12a6ff19ac02d472d59ca5", "R-Type Leo core 0x0201's M92 core", "m92"},
+    {"df7d93fea4067941b2e00aa7676e3f5b74d26bc5b1daa10320736911836d371b", "R-Type Leo fit 18r's M92 core", "m92"},
+    {"879aa5fe8b0d7ff506d6f0be7083fbf752bbbfb04c07aef60b89cee5fdc19af0", "R-Type Leo fit 19r's M92 core", "m92"},
+    {"2e133e8089ce98b719da1a89357deb93d5361ea7b9d3e0652724ffd5ac8b6345", "R-Type Leo core 0x0203's M92 core", "m92"},
+    {"d2232b997b1541cd1f27dcc2ef7cc90388b575a78e4d3518c1ea6a6d91382a96", "R-Type Leo core 0x0204's M92 core", "m92"},
+    {"266bb90a3a9853b222c49db519376d772d010fc79039f1a0b8330959c0f311c6", "R-Type Leo core 0x0205's M92 core", "m92"},
+    {"6b40536f1fcb8e1837792d822932e71f3e0e3d6d31837d18db85682ac4569c4d", "R-Type Leo core 0x0206's M92 core", "m92"},
+    {"c884cffd41dc61475a93585f51ce07fd33179e94b71989557ddb76c35bd9e85f", "R-Type Leo core 0x0207's M92 core", "m92"},
+    {"7646fc4a1acb4760e1cc8ad72feb17f7add82d4228c41719aeeeb599a6e0803d", "R-Type Leo core 0x0208's M92 core", "m92"},
+    {"5c555d4d8d476867583cf72b9bc73684c74438ee741518cc19feb84c362f2ab0", "R-Type Leo core 0x0209's M92 core", "m92"},
     {"61592cad688d8d1b5cbe7a3a7c94228c5c666c4247c84919f56db94df760ca2a", "Super Turrican 2 32X MD+FX st2fit2 (fit 11)", "st2"},
     {"31b39ee4fc3cbc3389fc8777d36164f1bd4a80dd8f81eedd4599c264f0121886", "Super Turrican 2 32X MD+FX st2fit3 seed 2 (fit 12)", "st3"},
   };
@@ -1234,6 +1262,7 @@ struct EverDrivePro : Interface {
     sapx = rbfModel == "sapx";
     shfx = rbfModel == "shfx";
     m92fx = rbfModel == "m92";
+    if(m92fx) { mf.wordFn = [](void* c, u32 w) -> u16 { return (u16)((EverDrivePro*)c)->ram[w & 0x7fffff]; }; mf.wordCtx = this; }
     tbOn = rbfModel == "tomba" || rbfModel == "tomba11";
     mxOn = rbfModel == "mmx" || rbfModel == "mmx5" || rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3" || rbfModel == "st4";
     mxFit6 = rbfModel == "mmx" || rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3" || rbfModel == "st4";
