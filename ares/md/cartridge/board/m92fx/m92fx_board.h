@@ -90,6 +90,23 @@ struct M92Fx {
   u16 (*wordFn)(void*, u32) = nullptr; void* wordCtx = nullptr;   //(the board: the cart's PSRAM word w)
   u16 pad2 = 0, version = 0; u32 frameNo = 0; u64 nextUs = 0, nFrames = 0, nCmd = 0, nFill = 0, nFixed = 0, nPacked = 0;
   u16 fxbuf[512] = {}; u32 fxLo = 0; int fxBusy = 0;
+  //the play, recorded (v1.18): every call into the board - a frame with its pad words and DIP switches, a poke, a reset -
+  //in m92_last_play.rec beside ares (M92_REC=<file> another, M92_REC=0 none), written anew at each start of the board. The
+  //board is deterministic: Gunforce2 32X MD+FX's tools/m92host/m92h_replay plays the file back frame for frame from the
+  //same cart file, so a fault seen in ares can be looked at where it happened. ~1 KB a second; no game data in it.
+  FILE* rec = nullptr;
+  auto recOpen() -> void {
+    if(rec) { fclose(rec); rec = nullptr; }
+    auto e = getenv("M92_REC"); if(e && e[0] == '0' && !e[1]) return;
+    ::std::string f = e ? ::std::string{e} : m92_exedir() + "m92_last_play.rec";
+    rec = fopen(f.c_str(), "wb"); if(!rec) return;
+    u8 h[12] = {'M', '9', '2', 'R', 'E', 'C', '1', 0, (u8)board, (u8)(board >> 8), (u8)version, (u8)(version >> 8)};
+    fwrite(h, 1, sizeof h, rec);
+    fprintf(stderr, "[m92] the play is recorded in %s\n", f.c_str());
+  }
+  auto recF() -> void { if(!rec) return; u8 r[9] = {'F', (u8)pad, (u8)(pad >> 8), (u8)pad2, (u8)(pad2 >> 8), (u8)dip, (u8)(dip >> 8), (u8)(dip >> 16), 0}; fwrite(r, 1, 9, rec); if((nFrames % 300) == 0) fflush(rec); }
+  auto recP(u32 a, u8 v) -> void { if(!rec) return; u8 r[5] = {'P', (u8)a, (u8)(a >> 8), (u8)(a >> 16), v}; fwrite(r, 1, 5, rec); }
+  auto recR() -> void { if(!rec) return; fputc('R', rec); }
   ::std::vector<u16> pw;   //(the picture being made)
   auto liveLoad() -> bool {
     if(liveTried) return live; liveTried = true;
@@ -115,6 +132,7 @@ struct M92Fx {
     if(r) { fprintf(stderr, "[m92] the board library could not start the game (%d)\n", r); live = false; return; }
     if(auto e = getenv("M92_VERSION")) version = (u16)strtoul(e, nullptr, 16); else version = (board & 0xff) == 6 ? 0x0219 : 0x0209;
     fit = 10; fit8 = true;
+    recOpen();
     fprintf(stderr, "[m92] LIVE: %s from the cart's PSRAM, the window as core 0x%04x\n", (board & 0xff) == 6 ? "Gun Force II" : "R-Type Leo", version);
   }
   //m92_writer.sv's picture from the board's 320 x 240
@@ -166,6 +184,7 @@ struct M92Fx {
     pw.resize(0x300 + n);
   }
   auto liveFrame() -> void {
+    recF();
     hInputs(pad, pad2, dip);
     hFrame(); frameNo++; nFrames++;
     for(int c; (c = hSnd()) >= 0; ) { slog[swp & 511] = (u16)((frameNo & 0xff) << 8 | (c & 0xff)); swp = (swp + 1) & 511; nCmd++; }
@@ -278,7 +297,7 @@ struct M92Fx {
       u32 k = (off >> 1) & 3;
       if(k == 0 && !paused) { paused = true; pausedAt = now; }
       if(k == 1 && paused) { paused = false; t0 += now - pausedAt; nextUs = now; }
-      if(k == 2 && live) { nReset++; hReset(); front = 3; frontFrame = 0; frames = 0; target = 0; frameNo = 0; nextUs = now; fprintf(stderr, "[m92] the core reset (%llu)\n", (unsigned long long)nReset); }
+      if(k == 2 && live) { nReset++; recR(); hReset(); front = 3; frontFrame = 0; frames = 0; target = 0; frameNo = 0; nextUs = now; fprintf(stderr, "[m92] the core reset (%llu)\n", (unsigned long long)nReset); }
       else if(k == 2) {   //(the core reset: the writer starts again - no picture, the frames from 0 - and the recording)
         nReset++; t0 = now; pi = 0; si = 0; ri = 0; memset(gram, 0, sizeof gram); front = 3; frontFrame = 0; frames = 0; target = 0;
         fprintf(stderr, "[m92] the core reset (%llu)\n", (unsigned long long)nReset);
@@ -289,7 +308,7 @@ struct M92Fx {
       u32 v = (off >> 1) & 0x3ff; nPoke++;
       u32 a = 0xe0000 + pokeA * 2 + ((v >> 8) == 2 ? 1 : 0);
       gram[a & 0xffff] = (u8)v;
-      if(live) { if((v >> 8) == 3) { hPoke(a & ~1u, (u8)v); hPoke(a | 1u, (u8)v); } else hPoke(a, (u8)v); }
+      if(live) { if((v >> 8) == 3) { recP(a & ~1u, (u8)v); recP(a | 1u, (u8)v); hPoke(a & ~1u, (u8)v); hPoke(a | 1u, (u8)v); } else { recP(a, (u8)v); hPoke(a, (u8)v); } }
       if(lastPoke != (a << 8 | (v & 0xff)) || (nPoke & 1023) == 0) {
         lastPoke = a << 8 | (v & 0xff);
         if(trace) fprintf(stderr, "[m92] poke 0x%05x = 0x%02x (%llu pokes)\n", a, v & 0xff, (unsigned long long)nPoke);
@@ -370,6 +389,7 @@ struct M92Fx {
 
   auto report() -> void {
     if(!loaded) return;
+    if(rec) fflush(rec);
     if(live) fprintf(stderr, "[m92] LIVE end: %llu frames, %llu sound commands, %llu effects fills, fixed palette %llu, packed %llu\n", (unsigned long long)nFrames, (unsigned long long)nCmd, (unsigned long long)nFill, (unsigned long long)nFixed, (unsigned long long)nPacked);
     fprintf(stderr, "[m92] fit %d: pokes %llu, player 2 reads %llu, resets %llu, the first line %u, save writes to bank 31 %llu\n", fit, (unsigned long long)nPoke, (unsigned long long)nPad2, (unsigned long long)nReset, top, (unsigned long long)nSave);
     fprintf(stderr, "[m92] end: published %zu of %zu pictures, locks %llu, pad reads %llu, picture reads %llu, torn %llu, SH2 ROM reads %llu (+%llu effects), 68000 ROM reads %llu (+%llu vectors), ROM writes %llu\n",

@@ -3,6 +3,7 @@
 #include "burnint.h"
 #include "m92host.h"
 #include <vector>
+#include <stdlib.h>
 
 /* ---- what burn.cpp gives a driver */
 extern struct BurnDriver BurnDrvGunforc2, BurnDrvRtypeleo;
@@ -81,6 +82,7 @@ int m92h_init(const uint8_t *cart, uint32_t len, int board)
 {
 	if (ready) { drv->Exit(); ready = false; }
 	bprintf = quiet; BurnHighCol = hicol; BurnExtLoadRom = load_rom;
+	if (const char *e = getenv("M92H_CPU")) { INT32 p = atoi(e); if (p >= 25 && p <= 400) nBurnCPUSpeedAdjust = p * 0x100 / 100; }   /* the V33's clock, % of 9 MHz */
 	drv = board == 6 ? &BurnDrvGunforc2 : &BurnDrvRtypeleo;
 	if (!sdr_from_cart(cart, len)) return 1;
 	nBurnBpp = 2; nBurnPitch = 320 * 2; pBurnDraw = (UINT8 *)draw.data();

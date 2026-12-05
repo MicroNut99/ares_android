@@ -118,7 +118,9 @@ reads the game from the kit's own cart file - **no ROM set is needed**, and the 
 The pad (player 1 and 2), the options menu (lives, difficulty, cheats, pause, reset), the sound commands (the
 effects and the CD music, with the tracks and `.cue` beside it as on the SD card) all reach the game. Without the
 library ares can only replay a recording (`M92_REPLAY`) and the game says there is no core. `ARES_M92HOST=<file>`
-names another library, `M92_LIVE=0` turns it off, `M92_TRACE=1` prints a line a second. FBNeo's M92 is not the
+names another library, `M92_LIVE=0` turns it off, `M92_TRACE=1` prints a line a second. **Every play is recorded** in `m92_last_play.rec` beside ares
+(each frame's pad and switches, each poke; ~1 KB a second, no game data; `M92_REC=0` none): the board is deterministic, so
+`tools/m92host/m92h_replay` plays the file back frame for frame - send that file with a fault seen in ares. FBNeo's M92 is not the
 cart's core: **a green run here is never a console pass.**
 
 The log says what it found: `[EverDrive PRO] mega-pro.rbf: krikzz map_ssf (the extended SSF mapper) (sha256
