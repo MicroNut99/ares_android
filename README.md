@@ -7,7 +7,7 @@
 > test tool) and every build and command-line switch: **[README-CD32X.md](README-CD32X.md)**.
 > Downloads: the `cd32x-latest` (Windows) and `android-latest` (Android) releases, and the numbered `cd32x-v*` releases
 > (Windows, Linux, Android; v1.13: MD+ plays its music from the SD card; v1.14: Super Hang-On CD32X FX's cart core,
-> the EverDrive's SD-card I/O; v1.15: the M92 cart core of R-Type Leo / Gunforce2 32X MD+FX, its game RAM and saves; v1.16: Sapphire CD32X's cart core, `sapx`, and its console timing).
+> the EverDrive's SD-card I/O; v1.15: the M92 cart core of R-Type Leo / Gunforce2 32X MD+FX, its game RAM and saves; v1.16: Sapphire CD32X's cart core, `sapx`, and its console timing; v1.17: R-Type Leo / Gunforce2 32X MD+FX play - `m92host` beside ares).
 > SEGA CD32X by MicroNut99 2026. The rest of this page is upstream ares' README.
 
 **ares** is a multi-system emulator that began development on October 14th, 2004.
