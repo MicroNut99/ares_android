@@ -6,7 +6,10 @@
 //The card is a folder: ARES_EDIO_SD (default: none - every file command fails with 4, "no file", as a card without
 //the file).  The ROM's path on it: ARES_EDIO_ROM (default /SHFX.32X).  ARES_EDIO_LOG=1 prints each command.
 //Registers: +1 FIFODATA (byte), +2 FIFOSTAT (bit 15 = nothing for the CPU to read, bits 10-0 the bytes there),
-//+4 SYSSTAT, +6 TIMER (ms).  Not modelled: the DMA commands (FRD_MEM / FWR_MEM: the halt handshake), USB, RTC.
+//+4 SYSSTAT, +6 TIMER (ms).  Not modelled: FWR_MEM, USB, RTC.
+//(from the dvfx branch, 7abe44a) 0xCB FRD_MEM, the bulk copy (BootCamp docs/15): the MCU writes the file's next bytes
+//straight into the cart's PSRAM at an FCI address - the board's 'bulk' hook - and is busy for ~5,000 KB/s plus 1 ms a
+//command (ARES_EDIO_KBS). SYSSTAT is 0x55A0 | bit 3, a strobe that toggles at each read, | bit 1 while the copy runs.
 struct EdioModel {
   std::vector<u8> rx, tx;                     //rx: CPU -> MCU; tx: MCU -> CPU
   u8 lastStatus = 0;
@@ -15,6 +18,13 @@ struct EdioModel {
   std::string sdRoot, romPath;
   bool log = false, inited = false;
   u64 t0 = 0;
+  //the bulk copy: the board's hooks (its PSRAM, its clock in microseconds)
+  void* ctx = nullptr;
+  void (*bulk)(void* ctx, u32 addr, const u8* data, u32 n) = nullptr;
+  u64 (*nowUs)(void* ctx) = nullptr;
+  u64 copyUntil = 0; u32 copyAddr = 0, copyLen = 0; u64 copies = 0;
+  bool strobe = false;
+  auto copying() -> bool { return copyUntil && nowUs && nowUs(ctx) < copyUntil; }
 
   auto init() -> void {
     if(inited) return;
@@ -31,7 +41,7 @@ struct EdioModel {
     switch(address & 0xe) {
     case 0x0: { u8 b = 0; if(!tx.empty()) { b = tx.front(); tx.erase(tx.begin()); } return (n16)(b << 8 | b); }
     case 0x2: return (n16)((tx.empty() ? 0x8000 : 0) | std::min<size_t>(tx.size(), 0x7ff));
-    case 0x4: return (n16)(0x55a0 | 0x01);
+    case 0x4: { strobe = !strobe; return (n16)(0x55a0 | 0x01 | (strobe ? 0x08 : 0) | (copying() ? 0x02 : 0)); }
     case 0x6: { static u16 ms; return (n16)(ms++); }   //(the timer: a step each read)
     }
     return data;
@@ -112,6 +122,20 @@ struct EdioModel {
         if(!n) { lastStatus = 0; break; }
         wrLeft = n; wrBlock = std::min<u32>(n, 1024); put(file ? 0 : 4);
         if(!file) { wrLeft = 0; lastStatus = 4; }
+        break;
+      }
+      case 0xcb: {   //FRD_MEM: address, length (bytes)
+        if(!have(12)) return;
+        const u32 addr = u32at(4), n = u32at(8); drop(12);
+        if(!file) { lastStatus = 4; if(log) printf("[edio] FRD_MEM %06x %u: no file\n", addr, n); break; }
+        std::vector<u8> b(n, 0); size_t got = fread(b.data(), 1, n, file);
+        if(bulk) bulk(ctx, addr, b.data(), (u32)got);
+        static u64 kbs = [] { auto e = getenv("ARES_EDIO_KBS"); return e && atoi(e) > 0 ? (u64)atoi(e) : (u64)5000; }();
+        u64 now = nowUs ? nowUs(ctx) : 0;
+        copyUntil = now + 1000 + (u64)n * 1000000 / (kbs * 1024);
+        copyAddr = addr; copyLen = n; copies++;
+        lastStatus = 0;
+        if(log) printf("[edio] FRD_MEM %06x %u (%zu), busy %u us\n", addr, n, got, (u32)(copyUntil - now));
         break;
       }
       case 0xce: drop(4); if(file) { fclose(file); file = nullptr; } lastStatus = 0; if(log) printf("[edio] FCLOSE\n"); break;

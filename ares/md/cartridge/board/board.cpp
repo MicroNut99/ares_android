@@ -30,6 +30,7 @@ static urrfx::Engine* urrFx = nullptr;
 #include "sapphire-cells.hpp"
 #include "sapphire-huchost.hpp"
 #include "mdp.hpp"
+#include "doomsfx/doomsfx.c"  //DOOM CD32X's sound-effects core, its model (fpga/doomsfx/model, the definition)
 #include "edio.hpp"          //the EverDrive's I/O registers and its MCU's file commands (Super Hang-On CD32X FX's saves)
 #include "everdrive-pro.cpp"
 #include "mega-32x.cpp"

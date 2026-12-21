@@ -186,7 +186,7 @@ struct EverDrivePro : Interface {
   };
   static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "ordbg", "orfx", "cartfx-hur", "cartfx-oj", "cartfx-stx",
                                                "cartfx-hur8", "cartfx-oj8", "cartfx-stx8",
-                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx"};    //the models this board has (more as cores are added)
+                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx", "doomsfx"};    //the models this board has (more as cores are added)
 
   auto identifyRbf() -> void {
     rbfModel = "";
@@ -230,6 +230,28 @@ struct EverDrivePro : Interface {
   //OutRun CD32X's renderer core (fpga/orfx, orfx/orfx_board.h): the debug core above plus the renderer answering cart
   //0x380000-0x3DFFFF once its key is read
   bool orfx = false;                        //rbfModel == "orfx"
+  //DOOM CD32X's sound-effects core (MicroNut99/D32XR_CD32X fpga/doomsfx, branch sdcard): krikzz's map_ssf and, beside it,
+  //six voices from the second PSRAM. Console reads of cart 0x3FFC00 + 2b send the byte b, of 0x3FFE00 + 2k read status
+  //word k; the sound: the model (doomsfx/doomsfx.c, equal to the core sample for sample in Verilator), 44,100 Hz.
+  bool dsOn = false;                        //rbfModel == "doomsfx"
+  sfx_t* ds = nullptr;
+  std::vector<uint16_t> dsBank;             //the second PSRAM's words (cart 0x800000 on), as the MCU's copies leave them
+  Node::Audio::Stream dsStream;
+  f64 dsOwed = 0;
+  u64 dsBytes = 0;
+  static auto edioBulk(void* ctx, u32 addr, const u8* d, u32 n) -> void {   //the MCU's copy from the SD card into the PSRAM
+    auto& self = *(EverDrivePro*)ctx;
+    for(u32 i : range(n)) {
+      u32 b = (addr + i) & 0xffffff;
+      n16 w = self.ram.read(b >> 1);
+      if(b & 1) w = (w & 0xff00) | d[i]; else w = (w & 0x00ff) | d[i] << 8;
+      self.ram.write(b >> 1, w);
+      if(b >= 0x800000 && !self.dsBank.empty()) self.dsBank[(b - 0x800000) >> 1] = (u16)w;
+    }
+    self.invalidate(addr & 0xffffff, n);
+    if((addr & 0xffffff) + n > 0xe00000) print("[edio TRAP] the SD card's copy reached ", hex(addr + n, 6L), ": banks 28-31 are never used\n");
+  }
+  static auto edioNow(void* ctx) -> u64 { return ((EverDrivePro*)ctx)->cfxNow() / 1000; }
   OrFx fx;
   //Super Hang-On CD32X FX (shfx/shfx_board.h): the arcade's main CPU and video on the cart, the sub's world at cart
   //0x160000-0x19FFFF, registers at 0x07F000, pictures at 0x300000; its ROMs packed from bank 16
@@ -1255,6 +1277,17 @@ struct EverDrivePro : Interface {
       for(u32 n : range(0x40000)) cfxSram[n] = (u16)(n * 0x9e37 + 0x5a5a);
       cfxReset();
     }
+    edio.ctx = this; edio.bulk = &EverDrivePro::edioBulk; edio.nowUs = &EverDrivePro::edioNow;
+    dsOn = rbfModel == "doomsfx";
+    if(dsOn) {
+      if(!ds) ds = new sfx_t;
+      sfx_reset(ds);
+      dsBank.assign(0x400000, 0);
+      dsStream = cartridge->node->append<Node::Audio::Stream>("DOOM SFX");
+      dsStream->setChannels(2);
+      dsStream->setFrequency(44100);
+      print("[EverDrive PRO] doomsfx: DOOM CD32X's sound core (the model)\n");
+    }
     dracx = rbfModel == "dracx";
     orfx = rbfModel == "orfx";
     ordbg = rbfModel == "ordbg" || orfx;
@@ -1358,6 +1391,16 @@ struct EverDrivePro : Interface {
 
   auto read(n1 upper, n1 lower, n24 address, n16 data) -> n16 override {
     if(mdp.on) { n16 v; if(mdp.read((u32)(n22)address & ~1u, v)) return v; }   //(MD+ answers before the mapper)
+    if(dsOn) {
+      const u32 a = (u32)(n22)address & ~1u;
+      if(a >= 0x3ffc00 && a < 0x3ffe00) sfx_byte(ds, (u8)((a - 0x3ffc00) >> 1));   //(a command: map_ssf still answers)
+      else if(a >= 0x3ffe00) return (n16)sfx_status(ds, (int)((a >> 1) & 7));
+    }
+    if(!cpu.active() && edio.copying()) {   //(edio: the MCU is copying from the SD card into the PSRAM)
+      static bool said = false;
+      if(!said) { said = true; print("[edio TRAP] an SH2 read the cart (", hex((u32)(n22)address, 6L), ") while the SD card's copy ran: on the console it reads rubbish (0xD0D0) - BootCamp docs/15 rule 3\n"); }
+      return (n16)0xd0d0;
+    }
     if(cells.on) {
       if(huc.pcLow) { spTrap(2, {"the PC Engine's CPU at $", hex(huc.pcAt, 4L), " at a frame's end (the I/O page) after having run above $2000"}); huc.pcLow = 0; }
       n22 local = address;
@@ -1525,11 +1568,17 @@ struct EverDrivePro : Interface {
   auto vblank(bool line) -> void override {
     if(line) mdp.frame(Region::PAL() ? 49.701 : 59.923);
     if(line) mfFrames++;
+    if(line && dsOn && dsStream) {   //(doomsfx: the frame's samples, the commands of the frame taken at their reads)
+      dsOwed += 44100.0 / (Region::PAL() ? 49.701 : 59.923);
+      u32 n = (u32)dsOwed; dsOwed -= n;
+      while(n--) { int16_t l, r; sfx_tick(ds, dsBank.data(), (uint32_t)dsBank.size(), &l, &r); dsStream->frame(l / 32768.0, r / 32768.0); }
+    }
   }
 
   auto unload() -> void override {
     if(m92fx) mf.report();
     mdp.unload(cartridge->node);
+    if(dsStream) { cartridge->node->remove(dsStream); dsStream.reset(); }
   }
 
   auto write(n1 upper, n1 lower, n24 address, n16 data) -> void override {
