@@ -1057,6 +1057,7 @@ struct EverDrivePro : Interface {
       }
       value = 0; return true;               //(the glue puts the SRAM's word there)
     }
+    if(a >= 0x3dfff2 && a < 0x3e0000) { value = 0; return true; }   //(the core's counters: not modelled - 0)
     if(a >= 0x3dfff0) {
       u32 frames = dv.fed - (shown || !dv.fed ? 0 : 1);
       value = (u16)(dv.words << 8 | (frames & 15) << 4 | (dv.qn >= 768 ? 4 : 0) | 2 | (dv.qn || !shown ? 1 : 0));
