@@ -1393,6 +1393,8 @@ struct EverDrivePro : Interface {
     if(mdp.on) { n16 v; if(mdp.read((u32)(n22)address & ~1u, v)) return v; }   //(MD+ answers before the mapper)
     if(dsOn) {
       const u32 a = (u32)(n22)address & ~1u;
+      static int dslog = getenv("DOOMSFX_LOG") ? atoi(getenv("DOOMSFX_LOG")) : 0;
+      if(a >= 0x3ffc00 && dslog > 0) { dslog--; print("[doomsfx] ", cpu.active() ? "68000" : m32x.shm.active() ? "SH2 M" : "SH2 S", " read ", hex(a, 6L), " PC ", hex(cpu.active() ? 0u : (u32)(m32x.shm.active() ? m32x.shm.regs.PC : m32x.shs.regs.PC), 8L), "\n"); }
       if(a >= 0x3ffc00 && a < 0x3ffe00) sfx_byte(ds, (u8)((a - 0x3ffc00) >> 1));   //(a command: map_ssf still answers)
       else if(a >= 0x3ffe00) return (n16)sfx_status(ds, (int)((a >> 1) & 7));
     }
