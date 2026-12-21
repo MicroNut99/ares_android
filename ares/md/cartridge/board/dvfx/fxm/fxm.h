@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <vector>
 #include "../fx.h"
-enum { FXM_W = 320, FXM_H = 224 };
+enum { FXM_W = 320, FXM_H = 224, FXM_MAPN = 112 * 112 };
 struct Fxm {
 	/* what the FPGA holds */
 	uint8_t bank[2][FXM_W * FXM_H];
@@ -15,6 +15,7 @@ struct Fxm {
 	std::vector<uint8_t> save[2];
 	uint32_t cel, pieces, map;
 	int vx, vy, vhx, vhy, v16;
+	uint16_t mapw[FXM_MAPN]; /* (FX-5) the FPGA's copy of dPiece (MAPW), in its SRAM */
 	/* how it reads the PSRAM: a pointer to the byte at an address (the bytes after it follow in memory) */
 	const uint8_t *(*src)(void *ctx, uint32_t addr);
 	void *ctx;

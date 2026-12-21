@@ -57,6 +57,7 @@ static const BYTE *src(uint32_t a)
 void fxm_init(Fxm *m)
 {
 	memset(m->bank, 0, sizeof(m->bank));
+	memset(m->mapw, 0, sizeof(m->mapw)); /* (the RTL: the SRAM is not cleared; MAPW sends the whole map first) */
 	m->cur = 0;
 	m->clip_y0 = 0, m->clip_y1 = H, m->world_h = R32X_VIEW_H;
 	for (int b = 0; b < 2; b++) {
@@ -316,6 +317,7 @@ int fxm_len(const uint16_t *w)
 	case FXO_UIBLIT: return 13;
 	case FXO_TABLE: return 130;
 	case FXO_TILE: return 4 + __builtin_popcount(w[3]);
+	case FXO_MAPW: return 3 + w[2];
 	case FXO_CELL: return 3 + (w[2] + 1) / 2;
 	}
 	fprintf(stderr, "fxm: bad op %d\n", o);
@@ -392,6 +394,15 @@ int fxm_run(Fxm *m, const uint16_t *wd, int n, uint64_t only)
 		}
 		case FXO_SETCEL: sgCelBase = A(); break;
 		case FXO_SETMAP: sgPieces = A(); sgMap = A(); break;
+		case FXO_MAPW: {
+			int a = U(), n = U();
+			for (int k = 0; k < n; k++, a++) {
+				int d = U();
+				if (a < FXM_MAPN)
+					M->mapw[a] = (uint16_t)d; /* (the RTL: past the map is SRAM no picture uses) */
+			}
+			break;
+		}
 		case FXO_VIEW: sgV16 = fl & 1; sgVX = S(); sgVY = S(); sgVHX = S(); sgVHY = S(); break;
 		case FXO_CELL: { /* render32x.cpp draw_tile_micros, from the level's tables, n cells along a row */
 			int c0 = U(), n = U(), x0 = c0 / MAXDUNY, y0 = c0 % MAXDUNY;
@@ -405,7 +416,12 @@ int fxm_run(Fxm *m, const uint16_t *wd, int n, uint64_t only)
 				int x = x0 + k, y = y0 - k, dx = x - sgVX, dy = y - sgVY;
 				int hx = sgVHX + 16 * (dx - dy), hy = sgVHY + 8 * (dx + dy), li = b & 15;
 				bool black = b & 0x10, trans = b & 0x20;
-				int lv = rd16(src(sgMap), x * MAXDUNY + y, M->map_be);
+				int mi = x * MAXDUNY + y;
+				if (mi < 0 || mi >= FXM_MAPN) { /* the RTL would read SRAM nothing wrote: the emitter must never send it */
+					fprintf(stderr, "fxm: CELL outside the map (%d, %d)\n", x, y);
+					abort();
+				}
+				int lv = M->mapw[mi];
 				const BYTE *pp = src(sgPieces) + 2 * blocks * (lv - 1);
 				for (int i = 0; i < count; i++) {
 					WORD e = FILE_W(pp, (i & 1) + blocks - 2 - (i & 0xE)); /* past the list as the reference reads it */

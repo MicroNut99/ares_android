@@ -33,7 +33,10 @@
  *                                           list (SETMAP)
  *   VIEW      x y hx hy                     the cell (x, y) is at (hx, hy): any cell at hx + 16 (dx - dy),
  *                                           hy + 8 (dx + dy); flags 1: 16 pieces a tile in the list (town, hell)
- *   SETMAP    pieces(2) map(2)              the level's piece list (pLevelPieces) and its map (dPiece, 16-bit)
+ *   SETMAP    pieces(2) map(2)              the level's piece list (pLevelPieces); map: unused since FX-5 (MAPW)
+ *   MAPW      i n words...                  (FX-5) n words of dPiece into the FPGA's own copy of it, from index
+ *                                           i (x * 112 + y): the SH2 cannot write the PSRAM, so the map CELL
+ *                                           reads lives in the FPGA's SRAM (byte 0x30000 + 2i, high byte first)
  *   SETCEL    addr(2)                       the level's piece file (its frame table first: FILE_DW(cel, n))
  *   CYCLE                                   hell's colour cycling: slots 0..n-1 (flags n: 4 or 16), entries
  *                                           1-31 rotated one place down (lighting.cpp lighting_color_cycling)
@@ -57,11 +60,14 @@
 enum {
 	FXO_FRAME = 1, FXO_CLEARALL, FXO_SETCLIP, FXO_FILL, FXO_DARKEN, FXO_PIXEL, FXO_COPY, FXO_REMAP,
 	FXO_MICRO, FXO_SPRITE, FXO_OUTLINE, FXO_BLACK, FXO_UIBLIT, FXO_CHAR, FXO_SAVE, FXO_RESTORE,
-	FXO_FORGET, FXO_TABLE, FXO_SETCEL, FXO_CYCLE, FXO_TILE, FXO_CELL, FXO_VIEW, FXO_SETMAP, FXO_N
+	FXO_FORGET, FXO_TABLE, FXO_SETCEL, FXO_CYCLE, FXO_TILE, FXO_CELL, FXO_VIEW, FXO_SETMAP, FXO_MAPW, FXO_N
 };
 #define FX_SLOTS 64      /* table slots in the FPGA (64 x 256 bytes: 16 M9K) */
 #define FX_NOSLOT 0xFF
-#ifdef DVL_HOST
+/* CD32X_FX (FX-5): the FX build - the SH2 only makes the commands; its own drawing is left out (FX_ONLY returns after
+ * the command, FX_SKIP skips the statement after it). The host's dvhost32fx is the same, with the model's picture as
+ * the one shown. Without it the host draws both and compares them (dvhost32); the DV-10 SH2 build makes no commands. */
+#if defined(DVL_HOST) || defined(CD32X_FX)
 #include <stdint.h>
 typedef unsigned char BYTE_;
 /* the emitter (port/fx_emit.cpp): called by render32x.cpp / ui32x.cpp beside their own drawing */
@@ -71,6 +77,7 @@ void fx_setclip(int ui_y0, int ui_y1, int world_h);
 void fx_uiclip(int y0, int y1);  /* ui32x_clip_rows */
 void fx_worldclip(int h);        /* render32x sgClipH */
 void fx_report();
+void fx_map_dirty();          /* dPiece was written (cartmem.cpp): MAPW sends what changed */
 void fx_tables_changed();       /* the colour tables were rewritten: every slot must be sent again */
 void fx_table_changed(const void *t);
 void fx_light_cycled(int n);
@@ -92,14 +99,24 @@ void fx_char(int x, int y, int glyph, int ink);
 void fx_save(int x, int y, int w, int h);
 void fx_restore();
 void fx_forget();
+long port_pack_addr(const void *p); /* where a pointer lies in the PSRAM image: -1 if it is not in a pack */
+#define FX(call) call
+#ifdef CD32X_FX
+#define FX_ONLY(call) do { call; return; } while (0)
+#define FX_SKIP if (0)
+#else
+#define FX_ONLY(call) call
+#define FX_SKIP
+#endif
+#else
+#define FX(call)
+#define FX_ONLY(call)
+#define FX_SKIP
+#endif
+#ifdef DVL_HOST
 /* the check (port/fxmodel.cpp): the model draws the frame's commands; its bank must equal the reference's */
 void fx_model_run(const uint16_t *w, int n);
 const BYTE_ *fx_model_bank();
-/* where a pointer lies in the PSRAM image (port/storm_host.cpp): -1 if it is not in a pack */
-long port_pack_addr(const void *p);
-const BYTE_ *port_pack_ptr(long addr);
-#define FX(call) call
-#else
-#define FX(call)
+const BYTE_ *port_pack_ptr(long addr); /* (port/storm_host.cpp) */
 #endif
 #endif
