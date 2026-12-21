@@ -13,6 +13,11 @@
 //  - the tracks: <the game's name>.cue beside it on the SD card - the EverDrive's OS turns MD+ on then (OutRun CD32X
 //    V33 on the console).  Track numbers as in the .cue.  BINARY (raw CD audio, 16-bit little-endian stereo 44.1 kHz)
 //    and WAVE files; one file for the disc or one a track.
+//  - (branch mdp-megasd, 21 Dec 2026: DOOM CD32X Fusion's SD-card build, D32XR's src-md/megasd.c) the MegaSD ID and
+//    the track count, which D32XR asks before it plays anything: 0x1000 puts "MEGASD" and the ten bytes D32XR knows as the
+//    EverDrive PRO's ("fake MegaSD serial and version the MEDPro uses": 99 99 99 00 FF FF 12 34 56 78) at 0x03F800;
+//    0x2700 puts the .cue's last track number in the answer's high byte (D32XR reads the byte at 0x03F7FC); 0x15vv
+//    sets the volume (vv / 255, D32XR's MegaSD_SetCDVolume).  From D32XR's code, not measured on the console.
 //  - not known, so a guess: how long a command takes (here: until the next vblank), the volume (full scale), what the
 //    MCU sends in the answer word (0).
 //ARES_MDP=0: MD+ off even with a .cue.  ARES_MDPLUS=1: on without one (registers only, nothing to play).  ARES_MDP_LOG=1: every register access and command printed.
@@ -24,6 +29,8 @@ struct MDPlus {
   bool exec = false;        //cmd_exec
   bool waiting = false;     //cmd_ib
   u16 cmd = 0, next = 0, answer = 0;
+  u8 data[0x800] = {};
+  f64 volume = 1.0;         //0x15vv: vv / 255      //the data buffer at 0x03F800 (0x1000's ID; zeros otherwise)
   bool log = false;
 
   std::vector<Track> tracks;          //[track number]
@@ -139,7 +146,7 @@ struct MDPlus {
     if(address == 0x3f7fc) { value = answer; return true; }
     if(address == 0x3f7f6) { value = 0x5241; return true; }
     if(address == 0x3f7f8) { value = 0x5445; return true; }
-    if(address >= 0x3f800 && address <= 0x3fffe) { value = 0; return true; }
+    if(address >= 0x3f800 && address <= 0x3fffe) { u32 i = address - 0x3f800; value = data[i] << 8 | data[i + 1]; return true; }
     return false;
   }
 
@@ -160,6 +167,17 @@ struct MDPlus {
       if(paused) playing = paused;
       paused = 0;
       if(log) print("[MD+] resume\n");
+    } else if(c == 0x1000) {  //the MegaSD ID (D32XR's megasd.c ProtectedInitMegaSD)
+      static const u8 id[16] = {'M','E','G','A','S','D', 0x99,0x99,0x99,0x00,0xff,0xff,0x12,0x34,0x56,0x78};
+      for(u32 i = 0; i < 16; i++) data[i] = id[i];
+      if(log) print("[MD+] MegaSD ID\n");
+    } else if(op == 0x15) {   //the volume (D32XR's MegaSD_SetCDVolume)
+      volume = arg / 255.0;
+      if(log) print("[MD+] volume ", arg, "\n");
+    } else if(op == 0x27) {   //the number of tracks (the .cue's last track number) in the answer's high byte
+      u32 n = tracks.size() ? tracks.size() - 1 : 0;
+      answer = (u16)(min(n, 99u) << 8);
+      print("[MD+] tracks: ", n, "\n");
     } else {
       print("[MD+] command ", hex(c, 4L), ": not known to this model - done, nothing changed\n");
     }
@@ -194,7 +212,7 @@ struct MDPlus {
       for(u32 i : range(k)) {
         if(i * 4 + 4 <= got) {
           i16 l = (i16)(buf[i * 4] | buf[i * 4 + 1] << 8), r = (i16)(buf[i * 4 + 2] | buf[i * 4 + 3] << 8);
-          stream->frame(l / 32768.0, r / 32768.0);
+          stream->frame(l * volume / 32768.0, r * volume / 32768.0);
         } else {
           stream->frame(0.0, 0.0);
         }

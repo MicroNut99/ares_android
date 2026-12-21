@@ -115,7 +115,7 @@ struct EdioModel {
         break;
       }
       case 0xce: drop(4); if(file) { fclose(file); file = nullptr; } lastStatus = 0; if(log) printf("[edio] FCLOSE\n"); break;
-      case 0xcf: { if(!have(8)) return; const u32 a = u32at(4); drop(8); lastStatus = file && !fseek(file, a, SEEK_SET) ? 0 : 4; break; }
+      case 0xcf: { if(!have(8)) return; const u32 a = u32at(4); drop(8); lastStatus = file && !fseek(file, a, SEEK_SET) ? 0 : 4; if(log) printf("[edio] FPTR %u -> %u\n", a, lastStatus); break; }
       case 0xd0: {
         if(!strAt(4, s)) return;
         drop(6 + s.size());
