@@ -245,6 +245,13 @@ target_sources(ares PRIVATE ${_cartfx_src})
 set_source_files_properties(${_cartfx_src} TARGET_DIRECTORY ares PROPERTIES LANGUAGE CXX SKIP_UNITY_BUILD_INCLUSION ON
     SKIP_PRECOMPILE_HEADERS ON)
 
+# DevilutionCD32X FX (MicroNut99/DevilutionCD32X): the 'dvfx' configuration's model (board/dvfx/fxm, the game's own,
+# copied unchanged: board/dvfx/SOURCE.md5), no precompiled header (as cartfx.c)
+set(_dvfx_src ${CMAKE_CURRENT_SOURCE_DIR}/cartridge/board/dvfx/fxm_ares.cpp)
+target_sources(ares PRIVATE ${_dvfx_src})
+set_source_files_properties(${_dvfx_src} TARGET_DIRECTORY ares PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
+    SKIP_PRECOMPILE_HEADERS ON)
+
 # Tomba CD32X's engine (MicroNut99/Tomba_CD32X fpga/): the 'tomba' configuration's model (board/tomba/tomba.c, bit for bit
 # what tomba_core.sv does in Tomba's tb_core.cpp SHADOW=1), compiled as C++, no precompiled header (as cartfx.c)
 set(_tomba_src ${CMAKE_CURRENT_SOURCE_DIR}/cartridge/board/tomba/tomba.c)

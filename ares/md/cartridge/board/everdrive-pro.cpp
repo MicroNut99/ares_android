@@ -186,7 +186,7 @@ struct EverDrivePro : Interface {
   };
   static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "ordbg", "orfx", "cartfx-hur", "cartfx-oj", "cartfx-stx",
                                                "cartfx-hur8", "cartfx-oj8", "cartfx-stx8",
-                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx"};    //the models this board has (more as cores are added)
+                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx", "dvfx"};    //the models this board has (more as cores are added)
 
   auto identifyRbf() -> void {
     rbfModel = "";
@@ -945,6 +945,140 @@ struct EverDrivePro : Interface {
     return true;
   }
 
+  //DevilutionCD32X FX (MicroNut99/DevilutionCD32X fpga/rtl: dvfx_core.sv, dvfx_glue.sv, map_dvfx.sv; FX_04.md): the 'dvfx'
+  //configuration (a mega-pro.rbf.ares naming it: the fit's .rbf changes with every build). krikzz's map_ssf until the key -
+  //command-port reads of the words 0x4456, 0x4658, 0x0F01 - then the SH2s' reads of cart 0x3C0000-0x3FFFFF are the
+  //renderer's: 0x3C0000-0x3D17FF the finished picture (320 x 224, two pixels a word, the left one in bits 15-8; the bank
+  //the renderer is not drawing), 0x3DFFF0 the status ([15:8] words taken mod 256, [7:4] pictures finished mod 16, [2] the
+  //queue three-quarters full, [1] on, [0] busy), 0x3E0000 + 2w the command port (the word w, 16 bits). The words are drawn
+  //by the game's own model (board/dvfx/fxm: the C the core was checked against in Verilator, to the pixel), reading the
+  //cart's PSRAM by byte address (24 bits: the core's bits above go nowhere on the cart, so an address there wraps).
+  //Its time: each picture keeps the renderer busy DVFX_FRAME_US microseconds from its FRAME (15,000 by default: the RTL's
+  //median with the SRAM's queue and the console's picture reads, FX_03.md - an estimate, not the console's); the words
+  //sent meanwhile wait in the cart's queue (1,024, three-quarters full from 768), and the picture window shows the
+  //previous picture until the time is up. Traps ("[dvfx TRAP]"): a word lost to a full queue; a command word that is no
+  //command; a PSRAM read at 0xE00000 or above (banks 28-31, never used: bank 31 is the EverDrive's save RAM); a read of the
+  //PSRAM the MCU is filling from the SD card. Not modelled: the reads done again (the console's and the MCU's), the
+  //renderer's time per command. DVFX_TRACE=1 prints each picture. A green run here is never a console pass.
+  bool dvOn = false;                        //rbfModel == "dvfx"
+  struct Dv {
+    bool on = false; u8 key = 0;
+    std::vector<u16> cmd;                   //the command being gathered
+    u16 q[1024] = {}; u32 qr = 0, qn = 0;
+    u64 busy = 0;                           //drawing the last picture until (ns)
+    u32 fed = 0;                            //FRAME commands run
+    u8 words = 0;
+    u64 lost = 0;
+  } dv;
+  Fxm* dvM = nullptr;
+  std::vector<u8> dvMem;                    //the PSRAM as bytes, big-endian, as the renderer reads it
+  auto dvTrap(u32 kind, const string& what) -> void {
+    static u32 said = 0;
+    if(said & 1 << kind) return;
+    said |= 1 << kind;
+    print("[dvfx TRAP] ", what, "\n");
+  }
+  auto dvSync() -> void {                   //the byte copy from the cart's PSRAM
+    dvMem.resize(0x2000000);   //(16 MB, then 16 MB of zeros: a renderer run off its script reads far past an address)
+    for(u32 n : range(0x800000)) { n16 w = ram[n]; dvMem[2 * n] = w >> 8; dvMem[2 * n + 1] = (u8)w; }
+  }
+  auto dvPoke(u32 word) -> void {
+    if(word >= 0x800000 || dvMem.empty()) return;
+    n16 w = ram[word]; dvMem[2 * word] = w >> 8; dvMem[2 * word + 1] = (u8)w;
+  }
+  static auto dvSrc(void* ctx, uint32_t a) -> const uint8_t* {
+    auto& self = *(EverDrivePro*)ctx;
+    if(a >= 0xe00000) self.dvTrap(0, {"the renderer read the PSRAM at ", hex(a, 8L), ": banks 28-31 are never used, and the cart's address has 24 bits (above it wraps)"});
+    if(self.edio.copying() && (a & 0xffffff) - self.edio.copyAddr < self.edio.copyLen)
+      self.dvTrap(1, {"the renderer read ", hex(a & 0xffffff, 6L), " while the SD card's copy was writing there"});
+    return self.dvMem.data() + (a & 0xffffff);
+  }
+  auto dvReset() -> void {
+    if(!dvM) dvM = new Fxm;
+    fxm_init(dvM);
+    dvM->src = &EverDrivePro::dvSrc; dvM->ctx = this; dvM->be = true; dvM->map_be = true; dvM->target = nullptr;
+    for(u32 n : range(2 * FXM_W * FXM_H)) dvM->bank[n / (FXM_W * FXM_H)][n % (FXM_W * FXM_H)] = (u8)(n * 0x9e37 >> 8);   //(the SRAM starts with garbage)
+    dv = {};
+  }
+  static auto dvFrameNs() -> u64 {
+    static u64 ns = [] { auto e = getenv("DVFX_FRAME_US"); return (e && atoi(e) > 0 ? (u64)atoi(e) : (u64)15000) * 1000; }();
+    return ns;
+  }
+  //a word into the renderer, at the time it takes it
+  auto dvFeed(u16 w, u64 start) -> void {
+    dv.cmd.push_back(w);
+    u32 op = dv.cmd[0] >> 8, n = dv.cmd.size();
+    if(op == 0 || op >= FXO_N) {
+      dvTrap(2, {"the word ", hex(dv.cmd[0], 4L), " is no command (op ", op, "): the renderer runs off its script - every word after it is read wrong"});
+      dv.cmd.clear(); return;
+    }
+    if((op == FXO_TILE && n < 4) || (op == FXO_CELL && n < 3)) return;
+    if((int)n < fxm_len(dv.cmd.data())) return;
+    fxm_run(dvM, dv.cmd.data(), (int)n);
+    dv.cmd.clear();
+    if(op == FXO_FRAME) {
+      dv.fed++;
+      dv.busy = start + dvFrameNs();
+      if(getenv("DVFX_TRACE")) print("[dvfx] picture ", dv.fed, " from ", start / 1000, " us\n");
+    }
+  }
+  auto dvDrain(u64 now) -> void {
+    while(dv.qn && dv.busy <= now) {
+      u16 w = dv.q[dv.qr]; dv.qr = (dv.qr + 1) & 1023; dv.qn--;
+      dvFeed(w, max(dv.busy, now - 1));
+    }
+  }
+  //an SH2 read of cart 0x3C0000-0x3FFFFF: true when the renderer answers it
+  auto dvRead(u32 a, n16& value) -> bool {
+    a &= 0x3ffffe;
+    if(!dv.on) {   //off: the mapper answers; the glue watches the command port for its key
+      if(a < 0x3e0000) return false;
+      u16 w = (a - 0x3e0000) >> 1;
+      if(dv.key == 0 && w == 0x4456) dv.key = 1;
+      else if(dv.key == 1 && w == 0x4658) dv.key = 2;
+      else if(dv.key == 2 && w == 0x0f01) {
+        dv.key = 0; dv.on = true;
+        dvSync();
+        print("[EverDrive PRO] dvfx: the key - the renderer is on\n");
+      }
+      else dv.key = w == 0x4456 ? 1 : 0;
+      return false;
+    }
+    u64 now = cfxNow();
+    dvDrain(now);
+    bool shown = now >= dv.busy;           //the last FRAME's picture is finished
+    if(a >= 0x3e0000) {                    //a command word
+      u16 w = (a - 0x3e0000) >> 1;
+      if(dv.qn == 1024) { dv.lost++; dvTrap(3, {"a word lost: the cart's queue was full (1,024 words) - wait while the status says three-quarters full (bit 2)"}); }
+      else {
+        dv.words++;
+        if(!dv.qn && dv.busy <= now) dvFeed(w, now);
+        else { dv.q[(dv.qr + dv.qn) & 1023] = w; dv.qn++; }
+      }
+      value = 0; return true;               //(the glue puts the SRAM's word there)
+    }
+    if(a >= 0x3dfff0) {
+      u32 frames = dv.fed - (shown || !dv.fed ? 0 : 1);
+      value = (u16)(dv.words << 8 | (frames & 15) << 4 | (dv.qn >= 768 ? 4 : 0) | 2 | (dv.qn || !shown ? 1 : 0));
+      return true;
+    }
+    u32 k = a - 0x3c0000;
+    if(k >= FXM_W * FXM_H) { value = 0; return true; }
+    const u8* b = dvM->bank[shown ? dvM->cur ^ 1 : dvM->cur];
+    value = (u16)(b[k] << 8 | b[k + 1]);
+    return true;
+  }
+  static auto edioBulk(void* ctx, u32 addr, const u8* d, u32 n) -> void {   //the MCU's copy from the SD card into the PSRAM
+    auto& self = *(EverDrivePro*)ctx;
+    for(u32 i : range(n)) {
+      u32 b = (addr + i) & 0xffffff; n16& w = self.ram[b >> 1];
+      if(b & 1) w.byte(0) = d[i]; else w.byte(1) = d[i];
+      if(!self.dvMem.empty()) self.dvMem[b] = d[i];
+    }
+    if((addr & 0xffffff) + n > 0xe00000) print("[edio TRAP] the SD card's copy reached ", hex(addr + n, 6L), ": banks 28-31 are never used\n");
+  }
+  static auto edioNow(void* ctx) -> u64 { return ((EverDrivePro*)ctx)->cfxNow() / 1000; }
+
   //Mega Man X CD32X (MicroNut99/MegaManX_CD32X fpga/mapper/map_mmx, its docs/05-06): the 'mmx' configuration (a
   //mega-pro.rbf.ares naming it: the fit's .rbf changes with every build) - krikzz's map_ssf until the key 'MXON' (bank 26 +
   //0x41000, word 0xFF, the 68000's write: command 101), then bank 26 is the core's window: + 0x00000-0x1BFFF the locked
@@ -1255,6 +1389,9 @@ struct EverDrivePro : Interface {
       for(u32 n : range(0x40000)) cfxSram[n] = (u16)(n * 0x9e37 + 0x5a5a);
       cfxReset();
     }
+    dvOn = rbfModel == "dvfx";
+    if(dvOn) dvReset();
+    edio.ctx = this; edio.bulk = &EverDrivePro::edioBulk; edio.nowUs = &EverDrivePro::edioNow;
     dracx = rbfModel == "dracx";
     orfx = rbfModel == "orfx";
     ordbg = rbfModel == "ordbg" || orfx;
@@ -1501,6 +1638,15 @@ struct EverDrivePro : Interface {
       n16 v;
       if(cfxRead((u32)(n22)address, v)) return v;
     }
+    if(dvOn && !cpu.active() && (u32)(n22)address >= 0x3c0000) {   //(dvfx: the renderer's window, once keyed)
+      n16 v;
+      if(dvRead((u32)(n22)address, v)) return v;
+    }
+    if(!cpu.active() && edio.copying()) {   //(edio: the MCU is copying from the SD card into the PSRAM)
+      static bool said = false;
+      if(!said) { said = true; print("[edio TRAP] an SH2 read the cart (", hex((u32)(n22)address, 6L), ") while the SD card's copy ran: on the console it reads rubbish (0xD0D0) - BootCamp docs/15 rule 3\n"); }
+      return (n16)0xd0d0;
+    }
     if(usb.period) { u16 v; if(usb.take(word, nowUs(), ram.size(), [&](u32 i) -> u16 { return (u16)ram[i]; }, v)) return v; }
     if(tbOn && !cpu.active() && (u32)(n22)address >= 0x3e0000) {   //(Tomba CD32X: the engine's window, once keyed)
       n16 v;
@@ -1577,6 +1723,7 @@ struct EverDrivePro : Interface {
       if(wa >= 0 && (s64)word == (wa >> 1)) fprintf(stderr, "cart watch: %06x <- %04x (bus address %06x, upper %d lower %d)\n", (u32)wa, (u32)data, (u32)address, (int)upper, (int)lower); }
     if(upper) ram[word].byte(1) = data.byte(1);
     if(lower) ram[word].byte(0) = data.byte(0);
+    if(dvOn) dvPoke(word);   //(dvfx: the renderer's byte copy of the PSRAM)
     u32 local = (n22)address;
     invalidate(local & ~1u, 2);
     //DIAG (Sapphire docs/51): ARES_CART_DUMP=<cart offset>:<bytes>:<file> - when the block's last word is written (a
@@ -1669,6 +1816,7 @@ struct EverDrivePro : Interface {
   auto power(bool reset) -> void override {
     mdp.power();
     if(cfxOn) cfxReset();   //(fpga-cartfx: off until the key)
+    if(dvOn) dvReset();     //(dvfx: off until the key)
     if(tbOn) tbReset();     //(Tomba CD32X: off until the key)
     dx = {};   //(dracx: the engine at its reset until the start read)
     od.reset(reset);   //(ordbg: off until its key; the resets counted)

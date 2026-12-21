@@ -222,6 +222,25 @@ for the model's clock: a u64 of `Thread::Second` units holds only two seconds. H
 (15 Nov 2026; v4 is the one that passes CFXTEST on the console) are known as `cartfx-hur` too: the model answers
 their diagnostic counters 10-14 with 0.
 
+**DevilutionCD32X FX's renderer, `dvfx`, and the SD card's bulk copy (21 Dec 2026; on the branch `dvfx`).** The
+renderer beside krikzz's `map_ssf` (MicroNut99/DevilutionCD32X `fpga/rtl/`, its `FX_04.md`), chosen by a
+`mega-pro.rbf.ares` naming `dvfx` (the fit's `.rbf` changes with every build). Until the key (command-port reads of
+0x4456, 0x4658, 0x0F01) the cart is `map_ssf`; then the SH2s' reads of cart 0x3C0000-0x3FFFFF are the renderer's: the
+finished picture at 0x3C0000 (320 x 224, two pixels a word), the status at 0x3DFFF0, the command port at 0x3E0000 + 2w.
+The words are drawn by the game's own model (`ares/md/cartridge/board/dvfx/fxm`, copied unchanged: `SOURCE.md5`), on a
+byte copy of the PSRAM kept up to date with the cart's writes. A picture keeps the renderer busy `DVFX_FRAME_US`
+(15,000 by default - FX_03.md's RTL median, an estimate) from its FRAME; the words meanwhile wait in a 1,024-word
+queue. Traps `[dvfx TRAP]`: a word lost to a full queue, a word that is no command, a PSRAM read at bank 28 or above,
+a read of the PSRAM the SD card's copy is filling. `DVFX_TRACE=1` prints each picture.
+The EverDrive's MCU (`edio.hpp`) now does `CMD_F_FRD_MEM` 0xCB, the bulk copy from the card (BootCamp docs/15): the
+file's bytes into the PSRAM at the FCI address, busy for the console's ~5,000 KB/s + 1 ms a command (`ARES_EDIO_KBS`),
+SYSSTAT's strobe (bit 3, toggling at each read) and busy bit (bit 1) as krikzz's `ed_halt_app` waits for them; an
+SH2 cart read while the copy runs reads 0xD0D0, as the console's do, with `[edio TRAP]`. The MCU's TIMER is still a
+step per read, so the 68000's own timings of a copy mean nothing here. Run: the ROM with `mega-pro.rbf` and
+`mega-pro.rbf.ares` beside it, `--machine 32x --ramcart-type everdrive`, `ARES_EDIO_SD=<the card's folder>`.
+DevilutionCD32X's `tests/dvtest` (DVTEST 1) runs to DONE here: 2,539 frames played, 169 pictures read back, all equal
+to the PC model's; four SD copies while the renderer draws, both right. A green run here is never a console pass.
+
 **Tomba CD32X's engine, `tomba` (21 Nov 2026; on the branch `tomba-engine`).** A PS1 drawing machine beside krikzz's
 `map_ssf` (MicroNut99/Tomba_CD32X `fpga/tomba_core.sv`): a GTE, the game's model drawing loops, DrawOTag's walk, the
 PS1 GPU's decoder and a rasteriser into two 8-bit 320 x 224 pictures the SH2 copies out. Build 10 is known by its
