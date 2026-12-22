@@ -70,6 +70,18 @@
 //ARES_RAYFX=1 this board has Rayman CD32X's compositor (MicroNut99/Rayman_32X_RAM fpga/model/rayfx.h: the reference
 //model, the same C) - SH2 reads of cart 0x3E0000-0x3FFFFF go to it once its key is read; off by default (the
 //standard EverDrive). A green run here is never a console pass.
+//The cart geometry engine of Jumping Flash CD32X (a custom mega-pro.rbf on the console: krikzz's SSF
+//mapper plus the engine), on with ARES_JFGEO=1.  The engine is JumpingFlash_CD32X's reference model,
+//fpga/jfgeo/jfgeo.c (copied into jfgeo/; keep the two the same): window 0's fourth 512 KB, cart
+//0x180000-0x1fffff, is the engine whatever bank is switched there; jfgeo.h has the register map.
+//Timing: a GO makes the frame at once (into the buffer the SH2s are not reading) and the engine
+//reports busy for an estimate of the FPGA's time at 50 MHz, from the Verilog in Verilator with the
+//console on the cart (fpga/jfgeo/sim/tb_cart.cpp, World 1-1's start view 554k clocks): 12 clocks a
+//PSRAM read, 6 an SRAM write, 40 a vertex, 8 a triangle.  Not checked on a console.
+namespace JfGeo {
+#include "jfgeo/jfgeo.c"
+}
+
 struct EverDrivePro : Interface {
   using Interface::Interface;
   rfx_t ray;                     //(Rayman CD32X's compositor, fpga-rayman: ARES_RAYFX=1)
@@ -1883,6 +1895,57 @@ struct EverDrivePro : Interface {
     return true;
   }
 
+  //the cart geometry engine (see JfGeo above)
+  boolean geoOn;
+  u16 geoParam[JFGEO_NPARAM] = {};
+  u32 geoIndex = 0;
+  u8 geoRam[0x40000] = {};       //the engine's SRAM as the window shows it: buffer 0 at 0, buffer 1 at 0x20000
+  u64 geoBusy = 0;               //Thread::clock units of engine time left
+  u64 geoLast = 0;               //the clock at the last access (the scheduler lowers all clocks now and then,
+                                 //so the time is counted in steps between accesses, a step back = none)
+  u8 geoFrames = 0;
+  static auto geoRead(void* ctx, u32 a) -> u16 {
+    auto self = (EverDrivePro*)ctx;
+    return self->ram[(a >> 1) & 0x7fffff];
+  }
+  auto geoNow() -> u64 {
+    if(!cpu.active()) return m32x.shm.active() ? m32x.shm.clock() : m32x.shs.clock();
+    return cpu.clock();
+  }
+  auto geoTick() -> void {
+    u64 now = geoNow();
+    if(now > geoLast) { u64 d = now - geoLast; geoBusy = geoBusy > d ? geoBusy - d : 0; }
+    geoLast = now;
+  }
+  auto geoStatus() -> n16 {
+    return (geoBusy ? 1 : 0) | geoFrames << 8;
+  }
+  auto geoAccess(u32 local) -> n16 {
+    geoTick();
+    if(local < 0x1c0000) {
+      u32 a = local - 0x180000;
+      return geoRam[a] << 8 | geoRam[a + 1];
+    }
+    if(local < 0x1e0000) {
+      if(geoIndex < JFGEO_NPARAM) geoParam[geoIndex++] = (local - 0x1c0000) >> 1;
+      return geoStatus();
+    }
+    if(local == 0x1e0000) { geoIndex = 0; return geoStatus(); }
+    if(local == 0x1e0002) {
+      JfGeo::JfGeoStats st;
+      u8* out = geoRam + (geoParam[15] & 1) * 0x20000;
+      JfGeo::jfgeo_frame(geoRead, this, geoParam, out, &st);
+      u64 clocks = (u64)st.mem_reads * 12 + (u64)st.mem_writes * 6 + (u64)st.vertices * 40 + (u64)st.triangles * 8;
+      geoBusy = (u64)((u128)Thread::Second * clocks / 50'000'000);
+      geoFrames++;
+      if(auto v = getenv("ARES_JFGEO_LOG"); v && v[0] == '1')
+        print("jfgeo: frame ", geoFrames, " objects ", st.drawn_objects, " vertices ", st.vertices,
+              " written ", st.written, " clocks ", clocks, "\n");
+      return geoStatus();
+    }
+    return geoStatus();
+  }
+
   auto load() -> void override {
     identifyRbf();
     cfxOn = rbfModel.beginsWith("cartfx-");
@@ -1977,6 +2040,7 @@ struct EverDrivePro : Interface {
     ray.cart = &EverDrivePro::rayCart; ray.ctx = this;
     rfx_reset(&ray);
     ramCart = pak->attribute("ramcart").boolean();
+    if(auto v = getenv("ARES_JFGEO"); v && v[0] == '1') geoOn = true;
     cdBoot  = ramCart && !pak->attribute("bootable").boolean();
     writeProtect = pak->attribute("writeProtect").boolean();
 
@@ -2137,6 +2201,7 @@ struct EverDrivePro : Interface {
         return d;
       }
     }
+    if(geoOn) { u32 local = (n22)address; if(local >= 0x180000 && local < 0x200000) return geoAccess(local & ~1u); }
     u32 word = offset(address) >> 1;
     if(rayPresent && !cpu.active()) {  //an SH2 read the compositor answers (fpga-rayman)
       uint16_t v;
@@ -2478,6 +2543,12 @@ struct EverDrivePro : Interface {
       for(auto& row : ray.filled) s(row);
       s(ray.bg); s(ray.bg_addr); s(ray.bg_w); s(ray.bg_v); s(ray.bg_n); s(ray.b_end); s(ray.b_f);
     }
+    s(geoParam);
+    s(geoIndex);
+    s(geoRam);
+    s(geoBusy);
+    s(geoLast);
+    s(geoFrames);
     if(s.reading()) cartridge->cartOff = cartOff;
   }
 };

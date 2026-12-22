@@ -105,6 +105,8 @@ it models what the configuration is.
 | krikzz's `map_smd`, `map_smd_cd`, `map_svp`, `map_mcd`, `SE` | recognised, not modelled: a warning, and ares runs the SSF mapper (the console would run that file) |
 | one of our own, with a `mega-pro.rbf.ares` beside it (one line: the model's name) | that model, when this build has it; otherwise the warning. Models so far: `ssf`, `dracx` (Dracula X CD32X), `gotx` (Gate of Thunder CD32X), `tomba` (Tomba CD32X) |
 | the M92 cores of R-Type Leo 32X MD+FX and Gunforce2 32X MD+FX (all 26 in the owner's kits to 5 Dec 2026: R-Type Leo to core 0x0209, Gun Force II to 0x0219) | model `m92`: **the game plays** (v1.17, below) |
+| one of our own, with a `mega-pro.rbf.ares` beside it (one line: the model's name) | that model, when this build has it; otherwise the warning. Models so far: `ssf`, `jfgeo` |
+| Jumping Flash CD32X's core (sha256 `aeaddfec...`, MicroNut99/JumpingFlash_CD32X `fpga/jfgeo` at 4afaa87) | `jfgeo`: the SSF mapper and the cart geometry engine (below) |
 | anything else | the warning; the SSF mapper |
 
 #### R-Type Leo and Gun Force II play (v1.17, 5 Dec 2026)
@@ -255,6 +257,16 @@ SHADOW=1` (frames, model draws, uploads, every latch / counter / window read). A
 (PICTURE RIGHT, WRONG 0, the slave SH2 reading throughout - as on the console, 21 Nov 2026).
 
 **U-R-R's engine (in main since v1.7; engine version 3 since v1.8; version 5 since 12 Nov 2026; version 6 since 16 Nov 2026).** U-R-R (MicroNut99/rev32xcd, `cartridge/`) is a plain 32X cartridge
+**Jumping Flash's geometry engine (branch `jfgeo-rbf`).** JumpingFlash_CD32X's 14 MB EverDrive PRO with
+FPGA build (`JFFPGA=1`): its `mega-pro.rbf` is krikzz's `map_ssf` plus a geometry engine that reads the stage
+in the PSRAM and writes finished triangle lists into its SRAM, read by the SH2s through window 3 (cart
+`0x180000-0x1FFFFF`). ares runs the game's reference model (`ares/md/cartridge/board/jfgeo/jfgeo.c`, copied
+from `fpga/jfgeo/`; the Verilog matches it byte for byte in Verilator) with the engine time taken from the
+Verilog's clock counts. On when the `.rbf` beside the launcher is that core (its SHA-256, or a
+`mega-pro.rbf.ares` saying `jfgeo`); `ARES_JFGEO=1` / `0` forces it on / off. 7 Nov 2026, console timing,
+World 1-1: 30 fps with the core, 20 fps with the same launcher and no core.
+
+**U-R-R's engine (branch `urr-fpga`).** U-R-R (MicroNut99/rev32xcd, `cartridge/`) is a plain 32X cartridge
 ROM, not a launcher: its `mega-pro.rbf` is krikzz's `map_smd` plus U-R-R's engine, which answers reads of
 the cart's last 32 KB (`0x3F8000-0x3FFFFF`) and draws the game's effects for the Genesis VDP (shockwave
 rings, glow + ripple, spinning lettering; engine v4: each letter its own motion; engine v5: the solar storms -
@@ -270,7 +282,6 @@ engine v2 (ares v1.7), U-R-R v110 on needs engine v3 (ares v1.8), v120 engine v4
 own 32X effects for what that engine lacks (no storms, the letters still). The model has no address lines: what the console fix of v3.1 changed (the
 engine decodes A21-A15 only, because the 68000's reads through the 32X's 0x900000 bank window carry A23) is
 in the Verilog only, and the model's answers are the same.
-
 ## A custom FPGA core on the EverDrive PRO: Rayman CD32X's compositor (this branch, `fpga-rayman`)
 
 The Mega EverDrive PRO loads a `mega-pro.rbf` that sits next to the ROM into its FPGA instead of its own mapper. Rayman
@@ -301,7 +312,6 @@ calibration of this model, which is instant (the hardware is not).
 next to the launcher); without it the board is the standard EverDrive. The model is the same C the game's port was
 written against (`rayfx.c`) and its state goes into save states. This branch is not merged into main: the owner
 decides. A green run in ares is never a console pass; this one has its console pass above.
->>>>>>> origin/fpga-rayman
 
 ## Use (Android)
 
@@ -568,7 +578,6 @@ ares-headless --game OpenLaraCD32X_v14r1_PROF.cue --machine cd32x --bios-us us.b
   --press 310: --screenshot 1500:ol.ppm
 ```
 
-<<<<<<< HEAD
 ### Gate of Thunder CD32X (29 Nov 2026): the EverDrive PRO cart's engine, console timing
 
 The owner's direct captures of GoT v78-v81 (`_D` / `_DS` timing lines, Mega EverDrive PRO with the PC Engine
@@ -720,7 +729,6 @@ VRAM copy, the stamps) and writes to the cart, while the master reads the same w
 `sapx` window is not an `sh2Window()` (no `win` cost): the next thing to try for this cart is the window's reads at the
 cost the M92 window measured, and the secondary's cart reads while the master writes the frame buffer. Sources:
 Sapphire_CD32X `docs/115`, `docs/117`.
-=======
 ### Calibration: Metal Slug CD32X with a CPU on the cart (v50 USB log, 10 Nov 2026)
 
 The first game measured on the console by a log instead of a screen: Metal Slug CD32X's USB log disc (its
