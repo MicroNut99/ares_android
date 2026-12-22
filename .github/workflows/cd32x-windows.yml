@@ -127,9 +127,8 @@ jobs:
         GH_TOKEN: ${{ github.token }}
         GH_REPO: ${{ github.repository }}
       run: |
-        # what is new: the newest version's block of .github/cd32x-release-notes.md (up to the next version's title)
-        new=$(gh api "repos/$GH_REPO/contents/.github/cd32x-release-notes.md?ref=$GITHUB_SHA" -H "Accept: application/vnd.github.raw" 2>/dev/null \
-          | awk '/^ares CD32X v/ { n++ } n == 1' || true)
+        # the release notes, newest first, every earlier release's under it (.github/cd32x-release-notes.md, as the numbered releases)
+        new=$(gh api "repos/$GH_REPO/contents/.github/cd32x-release-notes.md?ref=$GITHUB_SHA" -H "Accept: application/vnd.github.raw" 2>/dev/null || true)
         head="ares v148 + Sega CD 32X RAM carts (16 MB, carts 1-9). Built from ${GITHUB_SHA::7}. Windows: ares-cd32x-windows-x64.zip; Linux: ares-cd32x-linux-x64-cd32x-latest.tar.gz (attached when its build finishes); Android: the android-latest release."
         notes=$(printf '%s\n\n%s\n' "$head" "$new")
         if gh release view cd32x-latest >/dev/null 2>&1; then
