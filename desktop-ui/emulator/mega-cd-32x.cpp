@@ -28,9 +28,10 @@ auto ramCartDirectory() -> string {
   return directory;
 }
 
-//type 0: the 16MB-PCB-CD32X (paged); 1: a Mega EverDrive PRO (extended SSF mapper), as EDBOOT leaves it
+//type 0: the 16MB-PCB-CD32X (paged); 1: a Mega EverDrive PRO (extended SSF mapper), as EDBOOT leaves it; 2: a Mega
+//EverDrive X7 (the same mapper, no MCU, its SD card by SPI - ares/md/cartridge/board/everdrive-pro.cpp)
 auto ramCartName(u32 type) -> string {
-  return type == 1 ? "EverDrive PRO 16 MB" : "RAM Cart 16 MB";
+  return type == 2 ? "EverDrive X7 16 MB" : type == 1 ? "EverDrive PRO 16 MB" : "RAM Cart 16 MB";
 }
 
 auto ramCartLocation(u32 slot, u32 type) -> string {
@@ -51,15 +52,20 @@ auto makeRamCartPak(u32 slot, const std::vector<u8>& launcher, string& cartFile,
   u32 type = forceType >= 0 ? (u32)forceType : settings.megadrive.ramCartType;
   cartFile = ramCartLocation(slot, type);
   auto ramCart = std::make_shared<vfs::directory>();
-  ramCart->setAttribute("title", type == 1 ? "Mega EverDrive PRO" : "RAM Cart");
-  if(type == 1) ramCart->setAttribute("everdrive", true);  //the extended SSF mapper, as EDBOOT leaves it
+  const bool everdrive = type == 1 || type == 2;
+  ramCart->setAttribute("title", type == 2 ? "Mega EverDrive X7" : type == 1 ? "Mega EverDrive PRO" : "RAM Cart");
+  if(everdrive) {
+    ramCart->setAttribute("everdrive", true);  //the extended SSF mapper, as EDBOOT leaves it
+    ramCart->setAttribute("everdriveModel", type == 2 ? "x7" : "pro");   //(the board's model and its SD card controller)
+    if(settings.megadrive.sdCard) ramCart->setAttribute("sdcard", settings.megadrive.sdCard);
+  }
   ramCart->setAttribute("region", "NTSC-U, NTSC-J, PAL");
   ramCart->setAttribute("bootable", false);  //no CART_IN: the disc boots
   ramCart->setAttribute("mega32x", true);
   ramCart->setAttribute("ramcart", true);
   ramCart->setAttribute("size", size);
   ramCart->setAttribute("writeProtect", settings.megadrive.ramCartWriteProtect);
-  if(type == 1 && launcher.size() >= 0x200) {
+  if(everdrive && launcher.size() >= 0x200) {
     //the cartridge boot: the launcher ROM (EDCD.32X) boots from the EverDrive first, starts the Sega CD
     //itself and hands over to the disc's boot stack - what the console does (CD32X BootCamp docs/12)
     ramCart->setAttribute("bootable", true);  //CART_IN asserted: the launcher boots
@@ -94,7 +100,7 @@ auto saveRamCartPak(std::shared_ptr<vfs::directory> ramCart, const string& cartF
 //the 16 MB cart `slot` (1-9), with the launcher from Settings > Options
 auto MegaCD32X::makeRamCart(u32 slot) -> void {
   std::vector<u8> launcher;
-  if(settings.megadrive.ramCartType == 1 && settings.megadrive.ramCartLauncher) {
+  if(settings.megadrive.ramCartType >= 1 && settings.megadrive.ramCartLauncher) {
     launcher = file::read(settings.megadrive.ramCartLauncher);
   }
   ramCart = makeRamCartPak(slot, launcher, ramCartFile, settings.megadrive.ramCartLauncher, -1);

@@ -6,6 +6,9 @@
 #include <nall/dsp/iir/dc-removal.hpp>
 #include <vector>
 #include <deque>
+#include <map>
+#include <array>
+#include <unordered_map>
 #include <cmath>
 #include <thread>
 #include <atomic>

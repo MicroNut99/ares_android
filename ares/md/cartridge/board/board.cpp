@@ -50,6 +50,7 @@ static urrfx::Engine* urrFx = nullptr;
 #undef ima_step
 #undef ima_idx
 #undef music
+#include "sdcard/sdcard.hpp"  //the SD card controllers (deep SD card storage): the PRO's MCU, the X7's SPI
 #include "edio.hpp"          //the EverDrive's I/O registers and its MCU's file commands (Super Hang-On CD32X FX's saves)
 #include "everdrive-pro.cpp"
 #include "mega-32x.cpp"

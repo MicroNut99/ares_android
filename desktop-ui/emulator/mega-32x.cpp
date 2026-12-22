@@ -91,7 +91,7 @@ auto Mega32X::load() -> LoadResult {
     //another cart type in Options: a normal cartridge, as before.
     ramCart.reset();
     ramCartFile = {};
-    if(settings.megadrive.ramCart && settings.megadrive.ramCartType == 1) {
+    if(settings.megadrive.ramCart && settings.megadrive.ramCartType >= 1) {   //(the PRO or the X7)
       if(auto fp = game->pak->read("program.rom"); fp && fp->size() >= 0x200
       && !memory::compare(fp->data() + 0x100, "SEGA SSF", 8)) {
         std::vector<u8> rom(fp->data(), fp->data() + fp->size());
@@ -113,9 +113,11 @@ auto Mega32X::load() -> LoadResult {
     if(auto fp = game->pak->read("program.rom"); fp && fp->size() >= 0x200
     && !memory::compare(fp->data() + 0x100, "SEGA SSF", 8)) {
       bool rbf = file::exists({Location::path(configuration.game), "mega-pro.rbf"});
-      if(rbf || (settings.megadrive.ramCart && settings.megadrive.ramCartType == 1)) {
+      if(rbf || (settings.megadrive.ramCart && settings.megadrive.ramCartType >= 1)) {
         std::vector<u8> rom(fp->data(), fp->data() + fp->size());
-        ramCart = makeRamCartPak(settings.megadrive.ramCartSlot, rom, ramCartFile, configuration.game, 1);
+        //(a mega-pro.rbf beside it: the PRO, which loads it; otherwise the cart chosen in Options - the PRO or the X7)
+        s32 type = !rbf && settings.megadrive.ramCartType == 2 ? 2 : 1;
+        ramCart = makeRamCartPak(settings.megadrive.ramCartSlot, rom, ramCartFile, configuration.game, type);
       }
     }
   }

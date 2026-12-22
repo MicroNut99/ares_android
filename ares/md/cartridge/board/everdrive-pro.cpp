@@ -84,6 +84,13 @@ namespace JfGeo {
 
 struct EverDrivePro : Interface {
   using Interface::Interface;
+  //The cart model (the pak's "everdriveModel"): "pro" (the default, everything above) or "x7" - the Mega EverDrive X7
+  //(README-EVERDRIVE-X7.md, console 22 Dec 2026): the same extended SSF mapper; no MCU (no FIFO at 0xA130D0, no MD+), no
+  //FPGA configuration from the card; the I/O block (the mapper's registers read back 0x0000, the SD card's SPI at
+  //0xA130E2-E7) answers the 68000 only with RV = 1; bank 31's upper 256 KB keeps its odd bytes through a reset but not
+  //through a power-off. The SD card controller follows the model (sdcard/sdcard.hpp; ARES_SD_CONTROLLER to try another).
+  bool x7 = false;
+  SdCard sd;
   rfx_t ray;                     //(Rayman CD32X's compositor, fpga-rayman: ARES_RAYFX=1)
   bool rayPresent = false;
   static auto rayCart(void* ctx, u32 addr) -> u8 {
@@ -560,6 +567,7 @@ struct EverDrivePro : Interface {
     rbfModel = "";
     auto fp = pak->read("mega-pro.rbf");
     if(!fp) return;
+    if(x7) { print("[EverDrive X7] mega-pro.rbf ignored: the X7 loads no FPGA configuration from its card\n"); return; }
     if(auto e = getenv("ARES_RBF"); e && string{e} == "0") { print("[EverDrive PRO] mega-pro.rbf ignored (ARES_RBF=0)\n"); return; }
     std::vector<u8> data(fp->size());
     fp->read({data.data(), data.size()});
@@ -1950,6 +1958,11 @@ struct EverDrivePro : Interface {
   }
 
   auto load() -> void override {
+    x7 = pak->attribute("everdriveModel") == "x7";
+    sd.choose(x7 ? "x7" : "pro", pak->attribute("sdcard").data());
+    if(sd.kind == "medpro" && !sd.path.empty()) edio.sdRoot = sd.path;   //(the MCU's card: a folder)
+    if(sd.kind == "x7") sd.x7.load(sd.path);
+    if(x7 || sd.kind != "medpro") print("[EverDrive", x7 ? " X7" : " PRO", "] SD card controller: ", sd.kind.c_str(), sd.path.empty() ? "" : " - ", sd.path.c_str(), "\n");
     identifyRbf();
     cfxOn = rbfModel.beginsWith("cartfx-");
     if(cfxOn) {
@@ -2058,7 +2071,14 @@ struct EverDrivePro : Interface {
       }
     }
 
-    mdp.load(cartridge->node, pak->attribute("mdpCue"));   //(a .cue beside the game: the EverDrive's OS turns MD+ on)
+    mdp.load(cartridge->node, x7 ? string{} : pak->attribute("mdpCue"));   //(a .cue beside the game: the EverDrive's OS turns MD+ on; not the X7)
+    if(x7 && ramCart) {   //(the X7: bank 31's upper 256 KB loses its odd bytes at a power-off - console, x7probe run 7A08)
+      u32 seed = 0x7a08;
+      for(u32 w = (SaveBank << 18) + 0x20000; w < (SaveBank + 1) << 18; w++) {
+        seed = seed * 1103515245 + 12345;
+        n16 v = ram[w]; v.byte(0) = (u8)(seed >> 16); ram.write(w, v);
+      }
+    }
     program.clear();
     if(auto fp = pak->read("program.rom")) {
       program.resize(min((u32)fp->size(), (u32)16_MiB));
@@ -2446,15 +2466,31 @@ struct EverDrivePro : Interface {
   }
 
   EdioModel edio;
+  //RV as the 68000 has it (a Mega Drive without the 32X: no RV, the block answers)
+  auto rvSet() -> bool { return !Mega32X() || !m32x.io.adapterEnable || m32x.dreq.vram; }
+
   auto readIO(n1 upper, n1 lower, n24 address, n16 data) -> n16 override {
     { static int dbg = getenv("ARES_IO_LOG") ? 1 : 0; if(dbg && (address & 0xffff00) == 0xa13000) printf("[io] r %06x\n", (u32)address); }
-    if(address >= 0xa130d0 && address <= 0xa130df) return edio.readIO(address, data);   //(edio: the MCU's FIFO, edio.hpp)
+    if(sd.kind == "medpro" && address >= 0xa130d0 && address <= 0xa130df) return edio.readIO(address, data);   //(edio: the MCU's FIFO, edio.hpp)
+    if(sd.kind == "x7" && sd.x7.owns(address)) return x7 && !rvSet() ? data : sd.x7.readIO(address, data);   //(the X7: RV = 1 only)
+    if(x7 && address >= 0xa130f0 && address <= 0xa130ff && rvSet()) return 0x0000;   //(the X7: CTRL0-7 read 0000, console)
     return data;  //the mapper's registers are write-only
   }
 
   auto writeIO(n1 upper, n1 lower, n24 address, n16 data) -> void override {
     { static int dbg = getenv("ARES_IO_LOG") ? 1 : 0; if(dbg) printf("[io] w %06x %04x %d%d\n", (u32)address, (u32)data, (int)upper, (int)lower); }
-    if(address >= 0xa130d0 && address <= 0xa130df) { edio.writeIO(address, upper, lower, data); return; }
+    if(sd.kind == "medpro" && address >= 0xa130d0 && address <= 0xa130df) {
+      //(MD+ on: the console's MCU leaves the card's commands unread - SDCard-DeepStorage medpro section 4b, 21 Dec 2026.
+      // ares says so once and answers anyway; ARES_EDIO_MDP=1 does as the console: the bytes are dropped)
+      if(mdp.on && (address & 0xe) == 0) {
+        static bool said = false;
+        if(!said) { said = true; print("[edio TRAP] a byte to the MCU's FIFO with MD+ on: on the console the MCU never reads it (MD+ and the card exclude each other)\n"); }
+        static const bool asConsole = getenv("ARES_EDIO_MDP") && getenv("ARES_EDIO_MDP")[0] == '1';
+        if(asConsole) return;
+      }
+      edio.writeIO(address, upper, lower, data); return;
+    }
+    if(sd.kind == "x7" && sd.x7.owns(address)) { if(!x7 || rvSet()) sd.x7.writeIO(address, upper, lower, data); return; }
     if(address < 0xa130f0 || address > 0xa130ff) return;
     u32 n = address >> 1 & 7;
     if(ordbg) od.regWrite(n, data);
@@ -2502,6 +2538,7 @@ struct EverDrivePro : Interface {
 
   auto power(bool reset) -> void override {
     mdp.power();
+    if(sd.kind == "x7") sd.x7.power();
     if(cfxOn) cfxReset();   //(fpga-cartfx: off until the key)
     if(dvOn) dvReset();     //(dvfx: off until the key)
     if(tbOn) tbReset();     //(Tomba CD32X: off until the key)

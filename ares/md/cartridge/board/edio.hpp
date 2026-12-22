@@ -32,7 +32,7 @@ struct EdioModel {
   auto init() -> void {
     if(inited) return;
     inited = true;
-    if(auto e = getenv("ARES_EDIO_SD")) sdRoot = e;
+    if(sdRoot.empty()) if(auto e = getenv("ARES_EDIO_SD")) sdRoot = e;   //(the board's card first: sdcard/sdcard.hpp)
     romPath = getenv("ARES_EDIO_ROM") ? getenv("ARES_EDIO_ROM") : "/SHFX.32X";
     log = getenv("ARES_EDIO_LOG") != nullptr;
   }

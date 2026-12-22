@@ -163,6 +163,7 @@ auto Settings::process(bool load) -> void {
   bind(natural, "MegaDrive/RAMCartType", megadrive.ramCartType);
   bind(boolean, "MegaDrive/RAMCartWriteProtect", megadrive.ramCartWriteProtect);
   bind(string,  "MegaDrive/RAMCartLauncher", megadrive.ramCartLauncher);
+  bind(string,  "MegaDrive/SDCard", megadrive.sdCard);
   bind(boolean, "MegaDrive/RealHardwareTiming", megadrive.realHardwareTiming);
 
   for(u32 index : range(9)) {

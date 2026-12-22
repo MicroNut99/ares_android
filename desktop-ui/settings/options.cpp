@@ -114,6 +114,9 @@ auto OptionSettings::construct() -> void {
   { ComboButtonItem item{&megaDriveRamCartTypeOption};
     item.setText("Mega EverDrive PRO");
     item.setAttribute("type", string{1}); }
+  { ComboButtonItem item{&megaDriveRamCartTypeOption};
+    item.setText("Mega EverDrive X7");
+    item.setAttribute("type", string{2}); }
   megaDriveRamCartTypeOption.onChange([&] {
     settings.megadrive.ramCartType = megaDriveRamCartTypeOption.selected().attribute("type").natural();
     refreshRamCart();
@@ -155,7 +158,7 @@ auto OptionSettings::construct() -> void {
     settings.megadrive.ramCartWriteProtect = megaDriveRamCartWriteProtectOption.checked();
   });
   megaDriveRamCartLayout.setAlignment(1).setPadding(12_sx, 0);
-    megaDriveRamCartHint.setText("16 MB RAM cart for CD32X discs: the paged 16MB-PCB-CD32X, or a Mega EverDrive PRO. Carts 1-9 are files in Systems. Applies at next load").setFont(Font().setSize(7.0)).setForegroundColor(SystemColor::Sublabel);
+    megaDriveRamCartHint.setText("16 MB RAM cart for CD32X discs: the paged 16MB-PCB-CD32X, a Mega EverDrive PRO or X7 (the X7: unproven past its mapper). Carts 1-9 are files in Systems. Applies at next load").setFont(Font().setSize(7.0)).setForegroundColor(SystemColor::Sublabel);
 
   //the cartridge boot: a launcher ROM (EDCD.32X) in the EverDrive, booted before the disc, as the console does it
   megaDriveLauncherLabel.setText("EverDrive launcher");
@@ -177,8 +180,40 @@ auto OptionSettings::construct() -> void {
   });
   megaDriveLauncherLayout.setAlignment(1).setPadding(12_sx, 0);
   megaDriveLauncherHintLayout.setAlignment(1).setPadding(12_sx, 0);
-    megaDriveLauncherHint.setText("Mega EverDrive PRO only: boot this ROM from the cart first (the cartridge boot, EDCD.32X); it starts the Sega CD and the disc. Empty: the disc boots with the cart as a launcher left it. Applies at next load").setFont(Font().setSize(7.0)).setForegroundColor(SystemColor::Sublabel);
+    megaDriveLauncherHint.setText("Mega EverDrive PRO or X7: boot this ROM from the cart first (the cartridge boot, EDCD.32X); it starts the Sega CD and the disc. Empty: the disc boots with the cart as a launcher left it. Applies at next load").setFont(Font().setSize(7.0)).setForegroundColor(SystemColor::Sublabel);
 
+  //the EverDrive's SD card ("deep SD card storage"): the PRO's MCU reads a folder; the X7's SPI reads a card image, or a
+  //folder made into a FAT32 volume (ares/md/cartridge/board/sdcard/sdcard.hpp)
+  megaDriveSdLabel.setText("EverDrive SD card");
+  megaDriveSdPath.setEditable(false).setText(settings.megadrive.sdCard);
+  megaDriveSdFolder.setText("Folder ...").onActivate([&] {
+    BrowserDialog dialog;
+    dialog.setTitle("Select the folder that is the EverDrive's SD card");
+    dialog.setPath(settings.megadrive.sdCard ? settings.megadrive.sdCard : Path::desktop());
+    dialog.setAlignment(settingsWindow);
+    if(auto location = program.selectFolder(dialog)) {
+      settings.megadrive.sdCard = location;
+      megaDriveSdPath.setText(location);
+    }
+  });
+  megaDriveSdImage.setText("Image ...").onActivate([&] {
+    BrowserDialog dialog;
+    dialog.setTitle("Select an SD card image (the X7)");
+    dialog.setPath(settings.megadrive.sdCard ? Location::path(settings.megadrive.sdCard) : Path::desktop());
+    dialog.setAlignment(settingsWindow);
+    dialog.setFilters({"SD card image|*.img:*.IMG:*.bin:*.BIN", "All|*"});
+    if(auto location = program.openFile(dialog)) {
+      settings.megadrive.sdCard = location;
+      megaDriveSdPath.setText(location);
+    }
+  });
+  megaDriveSdClear.setText("Clear").onActivate([&] {
+    settings.megadrive.sdCard = "";
+    megaDriveSdPath.setText("");
+  });
+  megaDriveSdLayout.setAlignment(1).setPadding(12_sx, 0);
+  megaDriveSdHintLayout.setAlignment(1).setPadding(12_sx, 0);
+    megaDriveSdHint.setText("The cart's SD card for games that read their data from it: the PRO's MCU (a folder) or the X7's SPI (an image, or a folder as a FAT32 volume; its writes kept for the session). Empty: no card. Applies at next load").setFont(Font().setSize(7.0)).setForegroundColor(SystemColor::Sublabel);
 }
 
 //cart names, marked when the cart's file exists, and the chosen cart selected

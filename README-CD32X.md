@@ -147,6 +147,49 @@ Guessed, not measured: how long a command takes (ares: to the next frame) and th
 CD booted from its disc the cart answers at `0x400000`, so MD+ would be at `0x43F7FA` - untested on the console and
 not modelled. A green ares run is never a console pass.
 
+### The SD card: controllers for deep storage (v1.18, 22 Dec 2026)
+
+A game can keep its data in files on the flash cart's SD card and fetch it while it runs (MicroNut99/SDCard-DeepStorage:
+the bar is a 1x CD-ROM, 150 KB/s). Each cart reaches its card its own way, so ares has **SD card controllers**, one a
+cart model, in `ares/md/cartridge/board/sdcard/` (more as each cart's probe runs on the console):
+
+| Controller | Cart | From the game | The card in ares | Status |
+|---|---|---|---|---|
+| `medpro` | Mega EverDrive PRO (`--ramcart-type everdrive`) | krikzz's MCU behind the FIFO at `0xA130D0` (`edio.hpp`): its file system - DIR_LD, FOPN, FRD, FWR, FPTR, FINFO, the bulk copy FRD_MEM into the cart's PSRAM with SYSSTAT's busy bit | a **folder** | proven on the console (16-21 Dec 2026); speeds here mean nothing (the MCU's timer steps a millisecond a read) |
+| `x7` | Mega EverDrive X7 (`--ramcart-type x7`) | the card's **SPI lines** at `0xA130E2-E7` (`x7.hpp`): the game speaks SPI and FAT itself | a **card image** (a raw file: its sectors from 0), or a **folder** made into a FAT32 volume at load (an MBR, one partition at sector 2048, 4 KB clusters, long names; the folder is never changed - the game's writes stay in memory for the session) | **unproven**: the register map is the public notes' (below); only the X7's mapper is measured |
+| `none` | - | the SD registers do not answer | - | |
+
+**Choosing the card:** headless `--sdcard <folder|image>`; desktop Settings → Options → *EverDrive SD card* (Folder ... /
+Image ...); or `ARES_SD=<path>` (and, for the PRO, `ARES_EDIO_SD=<folder>` as before). The cart model picks the
+controller; `ARES_SD_CONTROLLER=medpro|x7|none` tries another on the same cart. `ARES_SD_LOG=1` prints the SPI card's
+commands, `ARES_X7_LOG=1` every X7 register access, `ARES_EDIO_LOG=1` the PRO's MCU commands.
+
+**The X7's registers as modelled** (the public notes - blog-5et Feb 2025, Sonic Retro Apr 2024 - with krikzz's SPI bits
+from his other carts; every "assumed" waits for the X7's SD probe, and `x7.hpp` is the one place to correct):
+`0xA130E2` data - a write sends D0-D7 (a byte write to `0xA130E3`, or a word), or with bit 3 of `0xA130E6` two bytes
+(D15-D8 first); a read gives what came back; with bit 4 a read itself first sends `0xFF`/`0xFFFF` (assumed).
+`0xA130E4` status - `0x40xx` with an SDHC card (measured idle `0x400D`), bit 0 the SPI not busy (assumed; a transfer
+takes no time here). `0xA130E6` configuration - bit 0 USB (measured `0x0001` after the menu), bit 1 SS (set = the card
+not selected, assumed), bit 2 full speed, bit 3 16-bit, bit 4 read mode (assumed). The card behind it: SDHC version 2 in
+SPI mode (CMD0, 8, 9, 10, 12, 13, 16, 17, 18, 24, 25, 55, 58; ACMD41 ready at the second, ACMD13, 23), CRCs not checked.
+
+**The X7 cart model** (README-EVERDRIVE-X7.md, console 22 Dec 2026): the PRO's extended SSF mapper; the I/O block
+(the SPI and the mapper's registers, which read back `0x0000`) answers the 68000 only with RV = 1 when the 32X is on;
+no MCU (nothing at `0xA130D0`), no MD+, no `mega-pro.rbf`; bank 31's upper 256 KB keeps its odd bytes through a reset
+but not a power-off (ares fills them with noise when the cart is loaded, as after the X7's power came back).
+
+**Checked in ares (22 Dec 2026, not on a console):** a 68000 test ROM (`SEGA SSF`, `--machine md --ramcart-type x7
+--sdcard <folder>`) speaking SPI to the X7 model: CMD0 `01`, CMD8 `01 .. AA`, ACMD41 ready at the second, CMD58's OCR
+`C0`, the MBR (`55AA`, the partition at 2048), the FAT32 boot sector, the root directory, a 3 MB file found by its 8.3
+name with the right size, its first 2 KB read with CMD18 by 16-bit reads in read mode - the sum equal to the file's - and
+a block written with CMD24 (`05`) and read back the same. The same folder through the PRO's MCU (`--ramcart-type
+everdrive`): STATUS `A5`, FOPN, FRD of 512 bytes, the sum equal. The folder's FAT32 volume passes `fsck.fat` and
+`mtools` reads every file back byte for byte.
+
+**MD+ and the PRO's card:** on the console the MCU leaves the card's commands unread while MD+ is on (SDCard-DeepStorage
+`medpro` section 4b). ares says so once (`[edio TRAP]`) and answers anyway; `ARES_EDIO_MDP=1` drops the bytes as the
+console does.
+
 ### Error traps and injected faults (11 Nov 2026)
 
 ares answers every read at once, has no address glitches, loses no word on the bus and has no MCU taking the cart's
@@ -282,7 +325,7 @@ engine v2 (ares v1.7), U-R-R v110 on needs engine v3 (ares v1.8), v120 engine v4
 own 32X effects for what that engine lacks (no storms, the letters still). The model has no address lines: what the console fix of v3.1 changed (the
 engine decodes A21-A15 only, because the 68000's reads through the 32X's 0x900000 bank window carry A23) is
 in the Verilog only, and the model's answers are the same.
-## A custom FPGA core on the EverDrive PRO: Rayman CD32X's compositor (this branch, `fpga-rayman`)
+## A custom FPGA core on the EverDrive PRO: Rayman CD32X's compositor (`fpga-rayman`, in main since 21 Dec 2026)
 
 The Mega EverDrive PRO loads a `mega-pro.rbf` that sits next to the ROM into its FPGA instead of its own mapper. Rayman
 CD32X (MicroNut99/Rayman_32X_RAM, `fpga/`) puts a compositor there, beside krikzz's SSF mapper (unchanged): the master
@@ -310,8 +353,7 @@ calibration of this model, which is instant (the hardware is not).
 
 **In ares:** `ARES_RAYFX=1` in front of the command gives the EverDrive PRO board the compositor (as if the rbf were
 next to the launcher); without it the board is the standard EverDrive. The model is the same C the game's port was
-written against (`rayfx.c`) and its state goes into save states. This branch is not merged into main: the owner
-decides. A green run in ares is never a console pass; this one has its console pass above.
+written against (`rayfx.c`) and its state goes into save states. In main since 21 Dec 2026 (the owner's word). A green run in ares is never a console pass; this one has its console pass above.
 
 ## Use (Android)
 

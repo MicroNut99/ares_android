@@ -1,3 +1,4 @@
+#include <md/cartridge/board/rayfx/rayfx.c>  //fpga-rayman: the compositor model (C, global) - here, not in md.cpp, so a build without the unity file has it too
 #include <md/md.hpp>
 
 namespace ares::MegaDrive {

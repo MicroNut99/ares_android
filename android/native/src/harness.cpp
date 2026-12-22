@@ -3,7 +3,9 @@
 //  ares-headless --game disc.cue [--disc x.cue] [--machine cd32x|cd|32x|md]
 //                --bios-us us.bin [--bios-jp jp.bin] [--bios-eu eu.bin]
 //                [--ramcart cart.bin] [--ramcart-size 4|8|16] [--frames 3600]
-//                [--ramcart-type pcb|everdrive] [--ramcart-boot launcher.bin]   (Mega EverDrive PRO)
+//                [--ramcart-type pcb|everdrive|x7] [--ramcart-boot launcher.bin]   (Mega EverDrive PRO / X7)
+//                [--sdcard <folder|image>]   (the EverDrive's SD card: the PRO's MCU reads a folder, the X7's SPI
+//                 a card image or a folder made into a FAT32 volume - board/sdcard/sdcard.hpp)
 //                [--no-rbf]   (ignore a mega-pro.rbf beside the launcher: the cart's FPGA configuration)
 //                [--press frame:buttons ...] [--screenshot frame:file.ppm ...]
 //                [--wav out.wav] [--home dir] [--interpreter]
@@ -115,7 +117,8 @@ int main(int argc, char** argv) {
     else if(a == "--region") request.region = next();
     else if(a == "--ramcart") request.ramCart.file = next();
     else if(a == "--ramcart-size") request.ramCart.sizeMiB = (uint32_t)atoi(next().c_str());
-    else if(a == "--ramcart-type") request.ramCart.everdrive = next() == "everdrive";
+    else if(a == "--ramcart-type") { auto t = next(); request.ramCart.everdrive = t == "everdrive" || t == "x7"; request.ramCart.model = t == "x7" ? "x7" : "pro"; }
+    else if(a == "--sdcard") request.ramCart.sdcard = next();
     else if(a == "--ramcart-boot") request.ramCart.boot = next();
     else if(a == "--no-rbf") request.ramCart.noRbf = true;
     else if(a == "--frames") frames = (uint32_t)atoi(next().c_str());

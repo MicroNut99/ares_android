@@ -129,9 +129,10 @@ struct Settings : Markup::Node {
     bool tmss = false;
     bool ramCart = true;              //Mega CD 32X: MicroNut99 RAM cart in the cartridge slot
     u32 ramCartSlot = 1;              //which 16 MB cart (16MB-PCB-CD32X, paged) is in the slot: 1-9
-    u32 ramCartType = 0;              //0 = 16MB-PCB-CD32X (paged), 1 = Mega EverDrive PRO (extended SSF)
+    u32 ramCartType = 0;              //0 = 16MB-PCB-CD32X (paged), 1 = Mega EverDrive PRO (extended SSF), 2 = Mega EverDrive X7
     bool ramCartWriteProtect = false;
     string ramCartLauncher;           //EverDrive PRO: a launcher ROM (EDCD.32X) booted from the cart first - the cartridge boot
+    string sdCard;                    //the EverDrive's SD card: a folder (the PRO's MCU, the X7), or a card image (the X7)
     bool realHardwareTiming = false;  //32X: the console's own speed (the timing probe's numbers), not upstream's
   } megadrive;
 };
@@ -321,6 +322,14 @@ struct OptionSettings : VerticalLayout {
       Button megaDriveLauncherClear{&megaDriveLauncherLayout, Size{0, 0}};
     HorizontalLayout megaDriveLauncherHintLayout{this, Size{~0, 0}, 5};
       Label megaDriveLauncherHint{&megaDriveLauncherHintLayout, Size{0, layoutVertSize}};
+    HorizontalLayout megaDriveSdLayout{this, Size{~0, 0}, 5};
+      Label megaDriveSdLabel{&megaDriveSdLayout, Size{0, 0}, 5};
+      LineEdit megaDriveSdPath{&megaDriveSdLayout, Size{~0, 0}, 5};
+      Button megaDriveSdFolder{&megaDriveSdLayout, Size{0, 0}, 5};
+      Button megaDriveSdImage{&megaDriveSdLayout, Size{0, 0}, 5};
+      Button megaDriveSdClear{&megaDriveSdLayout, Size{0, 0}};
+    HorizontalLayout megaDriveSdHintLayout{this, Size{~0, 0}, 5};
+      Label megaDriveSdHint{&megaDriveSdHintLayout, Size{0, layoutVertSize}};
 };
 
 struct FirmwareSettings : VerticalLayout {
