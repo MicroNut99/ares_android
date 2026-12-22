@@ -521,10 +521,13 @@ struct EverDrivePro : Interface {
     //Road Rash CD32X (MicroNut99/RoadRash32X_CD32X fpga/rrfx), built by the owner with Quartus: 23 Nov 2026 (v199-v203), 28 Nov (v204 on: register 25 bit 7, the lines' checks)
     {"e953ff5d71497e6fbe4dac57c74f11e26ad1f3247a7adbbc2bc33eb493b199ec", "Road Rash CD32X's renderer, 23 Nov 2026", "rrfx"},
     {"fa192e40e313afdef331287b9364695c0d23d06ae8b5627606992b4ec90c90b3", "Road Rash CD32X's renderer, 28 Nov 2026 (the lines' checks)", "rrfx"},
+    //build 12 (Tomba_CD32X docs/15-16, 23 Nov 2026): the PS1's CPU in the engine (tmips), the model unit gone (rbf md5 6aedb692;
+    //its op 8 latches the GTE register addressed before - 'tomba12' models that, 'tomba12b' the source's C_GR1)
+    {"d53a4968ae24ee5cee7b7f3d42cf22f53aedfcc3702a5ab3f732fabe37323e3b", "Tomba CD32X engine build 12", "tomba12"},
   };
   static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "ordbg", "orfx", "cartfx-hur", "cartfx-oj", "cartfx-stx",
                                                "cartfx-hur8", "cartfx-oj8", "cartfx-stx8",
-                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx", "dvfx", "dvfx2", "doomsfx", "neo68k", "rrfx"};    //the models this board has (more as cores are added)
+                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx", "dvfx", "dvfx2", "doomsfx", "neo68k", "rrfx", "tomba12", "tomba12b"};    //the models this board has (more as cores are added)
 
   auto identifyRbf() -> void {
     rbfModel = "";
@@ -1711,11 +1714,29 @@ struct EverDrivePro : Interface {
   //console pass.
   bool tbOn = false;
   bool tbW3 = false;             //build 11 ('tomba11'): window 3's bank from the SH2 (docs/09)
+  //build 12 ('tomba12', Tomba_CD32X docs/15-16): the PS1's CPU in the engine (board/tomba/tmips.c, fpga/tmips.sv's
+  //instructions and clocks: in lockstep with Mednafen on 6,954,182 of the game's instructions through this model's
+  //command port, tools/cpu/tb_model.c). It runs to the time of each console access to the cart (tbCpu): nothing else
+  //sees it. The queue keeps its order; a word waits only for what the cart's would wait for - a GP0 word and DrawOTag
+  //for the drawing (tbBusy), any word for a ClearOTagR or a PS1 RAM word before it (tbCsBusy). Traps: a register
+  //written or the CPU set going while it runs (the cart ignores it). TOMBA_CPUTRACE=1: each stop, why and where.
+  bool tbB12 = false;
+  u64 tbCpuAt = 0;               //the CPU has run to this time (cfxNow(): nanoseconds)
+  u64 tbFlushEnd = 0;            //(build 12) the CPU empties its instruction cache until this time: not stopped, deaf
+  u64 tbCsBusy = 0;              //(build 12) a command still running (ClearOTagR, a PS1 RAM word) until this time
+  u64 tbStops = 0;
+  u64 tbStopAt = 0;
+  auto tbTrace() -> bool {   //TOMBA_CPUTRACE=1 (or =<seconds>: from then on)
+    static s64 from = [] { auto e = getenv("TOMBA_CPUTRACE"); return e ? (s64)atoi(e) : (s64)-1; }();
+    return from >= 0 && (from <= 1 || cfxNow() >= (u64)from * 1'000'000'000);
+  }
+  u64 tbRunClk = 0, tbStatAt = 0, tbStatStops = 0;   //(TOMBA_CPUSTAT)
   bool tbW3On = false;
   n5 tbW3Bank = 3;
   tomba_t tb = {};
   std::vector<uint16_t> tbSram;
   u16 tbQ[1024] = {};
+  u64 tbQt[1024] = {};           //(build 12) when each queued word came
   u32 tbQr = 0, tbQn = 0;
   u64 tbBusy = 0;                //busy until this time (cfxNow(): nanoseconds)
   bool tbSaid = false;
@@ -1729,13 +1750,60 @@ struct EverDrivePro : Interface {
   }
   auto tbReset() -> void {
     tb.psram_rd = &EverDrivePro::tbPsramRd; tb.psram_wr = &EverDrivePro::tbPsramWr; tb.sram = tbSram.data(); tb.ctx = this;
-    tomba_reset(&tb, TB_KEY1, tbW3 ? 0xC5 : TB_ID);
-    tbQr = tbQn = 0; tbBusy = 0; tbSaid = false; tbErrSaid = 0;
+    tomba_reset(&tb, TB_KEY1, tbB12 ? TB_ID12 : tbW3 ? 0xC5 : TB_ID);
+    tb.gte_lag = rbfModel == "tomba12";
+    tbQr = tbQn = 0; tbBusy = 0; tbSaid = false; tbErrSaid = 0; tbCpuAt = 0; tbCsBusy = 0; tbFlushEnd = 0; tbStops = 0;
     if(tbW3On) invalidate(3 << 19, 0x80000);
     tbW3On = false; tbW3Bank = 3;
   }
+  //(build 12) the CPU to time t
+  auto tbCpu(u64 t) -> void {
+    if(!tbB12 || !tb.on) return;
+    if(tb.cpu.stop) { if(t > tbCpuAt) tbCpuAt = t; return; }
+    if(t <= tbCpuAt + 20) return;
+    s64 clocks = (s64)((t - tbCpuAt) / 20), spent = tomba_cpu_run(&tb, clocks);
+    tbRunClk += (u64)spent;
+    if(getenv("TOMBA_CPUSTAT") && t >= tbStatAt + 1'000'000'000) {   //(each second: the CPU's share of it running, its stops)
+      if(tbStatAt) print("[tomba] the CPU ran ", tbRunClk * 100 / 50'000'000, "% of the last second, ", tbStops - tbStatStops, " stops\n");
+      tbStatAt = t; tbRunClk = 0; tbStatStops = tbStops;
+    }
+    tbCpuAt += (u64)(tb.cpu.stop ? spent : clocks) * 20;
+    if(tb.err & ~tbErrSaid & 2) { tbTrap(2, {"the CPU's MVMVA ", hex(tb.err_ins, 8L), " (matrix ", (tb.err_ins >> 17) & 3, ", vector ", (tb.err_ins >> 15) & 3,
+      ", translation ", (tb.err_ins >> 13) & 3, "): the cart's tgeo does it as RT x V0 + TR - not as the PS1"}); tbErrSaid |= 2; }
+    if(tb.cpu.stop) {
+      tbStops++;
+      tbStopAt = tbCpuAt;
+      if(tbTrace()) print("[tomba] the CPU stopped (why ", tb.cpu.why, ") at ", hex(tb.cpu.h_pc, 8L), " word ", hex(tb.cpu.h_ir, 8L),
+        " ea ", hex(tb.cpu.h_ea, 8L), ", ", tbCpuAt / 1000, " us\n");
+    }
+  }
   //a word into the engine at the time it takes it; it is busy for the word's estimate from then
   auto tbFeed(u16 w, u64 start) -> void {
+    if(tbB12) {
+      tbCpu(start);
+      bool was = tb.cpu.stop; u32 o = w & 0x7f;
+      if((w & 0x6000) == 0x4000 && !was && (o == 18 || (o == 19 && ((w >> 7) & 7) != 2 && ((w >> 7) & 7) < 4)))
+        tbTrap(3, {"op ", o, " (index ", (w >> 7) & 63, ") while the CPU runs: the cart ignores it - stop it first (op 19 index 2) and wait for status bit 3"});
+      //(tmips.sv S_FL: op 19 index 3 clears a tag a clock, 1,024 clocks; until it is back in S_H the status says "not
+      // stopped" and a register write, a go or another flush is lost)
+      if((w & 0x6000) == 0x4000 && start < tbFlushEnd && (o == 18 || (o == 19 && ((w >> 7) & 7) != 2 && ((w >> 7) & 7) < 4))) {
+        tbTrap(4, {"op ", o, " (index ", (w >> 7) & 63, ") while the CPU empties its instruction cache (20 us after op 19 index 3): the cart loses it - wait for status bit 3 after the flush"});
+        return;
+      }
+      if((w & 0x6000) == 0x4000 && o == 19 && ((w >> 7) & 7) == 3 && was) tbFlushEnd = start + 1026 * 20;
+      tomba_word(&tb, w);
+      if(tb.err & 4) { tb.err &= ~4; tbTrap(5, {"the CPU's register ", tb.err_ins, " read or written (op ", o, ") with a load into it in flight (a halt's stop: the load lands at the next instruction's decode) - the read is the old value, a write is lost; run one instruction first"}); }
+      if(was && !tb.cpu.stop) { tbCpuAt = start; if(tbTrace()) print("[tomba]   on after ", (start - tbStopAt) / 1000, " us\n"); }
+      u64 clocks = tb.est * tbPercent() / 100;
+      if(tomba_waits(w)) tbBusy = start + clocks * 20;
+      else if((w & 0x6000) == 0x4000 && (o == 12 || o == 20 || o == 21)) tbCsBusy = start + clocks * 20;
+      if(getenv("TOMBA_TRACE") && (w & 0x607f) == 0x400d)
+        print("[tomba] DrawOTag: ", tb.nodes, " nodes, ", clocks / 50, " us from ", start / 1000, " us\n");
+      if(tb.err & ~tbErrSaid & 1) tbTrap(1, {"a DrawOTag walked past 1,000,000 nodes: an ordering table that never ends (bit 23 of a link) - the cart would stay busy for ever"});
+      if(tb.err & ~tbErrSaid & 2) tbTrap(2, {"an MVMVA the cart does not do as the PS1: its matrix is RT only, its vector TR only, V1 / V2 read as V0 (tgeo.sv)"});
+      tbErrSaid |= tb.err; tb.err = 0;
+      return;
+    }
     tomba_word(&tb, w);
     u64 clocks = tb.est * tbPercent() / 100;
     tbBusy = start + clocks * 20;   //(50 MHz)
@@ -1747,6 +1815,16 @@ struct EverDrivePro : Interface {
     tbErrSaid |= tb.err; tb.err = 0;
   }
   auto tbDrain(u64 now) -> void {
+    if(tbB12) {   //(in order; a word waits only for what it needs)
+      while(tbQn) {
+        u16 w = tbQ[tbQr];
+        u64 at = max(max(tbCsBusy, tbQt[tbQr]), tomba_waits(w) ? tbBusy : (u64)0);
+        if(at > now) break;
+        tbQr = (tbQr + 1) & 1023; tbQn--;
+        tbFeed(w, at);
+      }
+      return;
+    }
     while(tbQn && tbBusy <= now) {
       u16 w = tbQ[tbQr]; tbQr = (tbQr + 1) & 1023; tbQn--;
       tbFeed(w, tbBusy);
@@ -1764,9 +1842,19 @@ struct EverDrivePro : Interface {
     }
     u64 now = cfxNow();
     tbDrain(now);
+    tbCpu(now);
     if(a < TB_CMD_BASE) { tomba_read(&tb, a, &v); value = v; return true; }   //the shown picture's window
     u16 w = (a - TB_CMD_BASE) >> 1;
-    if(tomba_queued(w)) {
+    if(tbB12 && tomba_queued(w)) {
+      if(!tbQn && tbCsBusy <= now && (!tomba_waits(w) || tbBusy <= now)) tbFeed(w, now);
+      else if(tbQn == 1024) { tb.lost++; tbTrap(0, {"a word lost: the cart's queue was full (1,024 words) - wait while the status says FULL (bit 1)"}); }
+      else { tbQ[(tbQr + tbQn) & 1023] = w; tbQt[(tbQr + tbQn) & 1023] = now; tbQn++; }
+    } else if(tbB12 && w == 4) {   //(build 12's diagnostic word 4: the queue, a command running, the CPU stopped, the walk)
+      tomba_read(&tb, a, &v);
+      if(now < tbFlushEnd) v &= ~0x1000;
+      value = (u16)(v | (tbQn ? 1 : 0) | (tbCsBusy > now ? 2 : 0) | (tbBusy > now ? 0x8000 : 0));
+      return true;
+    } else if(tomba_queued(w)) {
       if(!tbQn && tbBusy <= now) tbFeed(w, now);
       else if(tbQn == 1024) { tb.lost++; tbTrap(0, {"a word lost: the cart's queue was full (1,024 words) - wait while the status says FULL (bit 1)"}); }
       else { tbQ[(tbQr + tbQn) & 1023] = w; tbQn++; }
@@ -1776,7 +1864,8 @@ struct EverDrivePro : Interface {
       if(on != tbW3On || (on && b != tbW3Bank)) { tbW3On = on; tbW3Bank = b; invalidate(3 << 19, 0x80000); }
     }
     v = tomba_status(&tb);
-    if(tbQn || tbBusy > now) v |= TB_ST_BUSY;
+    if(tbB12 && now < tbFlushEnd) v &= ~8;   //(not stopped while it flushes)
+    if(tbQn || tbBusy > now || (tbB12 && tbCsBusy > now)) v |= TB_ST_BUSY;
     if(tbQn >= 768) v |= TB_ST_FULL;
     value = v;
     return true;
@@ -1822,7 +1911,7 @@ struct EverDrivePro : Interface {
     shfx = rbfModel == "shfx";
     m92fx = rbfModel == "m92";
     if(m92fx) { mf.wordFn = [](void* c, u32 w) -> u16 { return (u16)((EverDrivePro*)c)->ram[w & 0x7fffff]; }; mf.wordCtx = this; }
-    tbOn = rbfModel == "tomba" || rbfModel == "tomba11";
+    tbOn = rbfModel == "tomba" || rbfModel == "tomba11" || rbfModel == "tomba12" || rbfModel == "tomba12b";
     mxOn = rbfModel == "mmx" || rbfModel == "mmx5" || rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3" || rbfModel == "st4";
     mxFit6 = rbfModel == "mmx" || rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3" || rbfModel == "st4";
     mxFit7 = rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3" || rbfModel == "st4";
@@ -1836,6 +1925,7 @@ struct EverDrivePro : Interface {
     mxCoarse = false;   //(fit 5, 'mmx5': no hold, reset or poke; register word 6 is its held-tick count)
     if(mxOn) mxPic.assign(3 * 57344, 0);
     tbW3 = rbfModel == "tomba11";
+    tbB12 = rbfModel == "tomba12" || rbfModel == "tomba12b";
     if(tbOn) {
       tbSram.resize(0x40000);
       for(u32 n : range(0x40000)) tbSram[n] = (u16)(n * 0x9e37 + 0x5a5a);
@@ -2133,8 +2223,15 @@ struct EverDrivePro : Interface {
     if(usb.period) { u16 v; if(usb.take(word, nowUs(), ram.size(), [&](u32 i) -> u16 { return (u16)ram[i]; }, v)) return v; }
     if(tbOn && !cpu.active() && (u32)(n22)address >= 0x3e0000) {   //(Tomba CD32X: the engine's window, once keyed)
       n16 v;
-      if(tbRead((u32)(n22)address, v)) return v;
+      if(tbRead((u32)(n22)address, v)) {
+        //(TOMBA_PORTLOG=file: every access the engine answers at 0x3F0000 on - time in ns, address, the word given -
+        // for tools/cpu/tb_port, which plays them into the Verilog)
+        static FILE* pl = [] { auto e = getenv("TOMBA_PORTLOG"); return e ? fopen(e, "w") : (FILE*)nullptr; }();
+        if(pl && ((u32)(n22)address & 0x3ffffe) >= 0x3f0000) fprintf(pl, "%llu %06x %04x\n", (unsigned long long)cfxNow(), (u32)(n22)address & 0x3ffffe, (u32)v);
+        return v;
+      }
     }
+    if(tbB12 && tb.on && !tb.cpu.stop) tbCpu(cfxNow());   //(build 12: the PS1's CPU writes the PSRAM the console reads)
     if(!cpu.active()) {  //an SH2 (the 68000 reads through Bus / the 32X wrapper on its own thread)
       //(the thread clock plus the recompiler's cycles not yet stepped: a run of blocks steps at least 200 SH2
       // cycles, ~8.7 us, at once - against a 1 us Window, cpu.clock() compared with the bare clock() missed)
