@@ -518,10 +518,13 @@ struct EverDrivePro : Interface {
     {"5c555d4d8d476867583cf72b9bc73684c74438ee741518cc19feb84c362f2ab0", "R-Type Leo core 0x0209's M92 core", "m92"},
     {"61592cad688d8d1b5cbe7a3a7c94228c5c666c4247c84919f56db94df760ca2a", "Super Turrican 2 32X MD+FX st2fit2 (fit 11)", "st2"},
     {"31b39ee4fc3cbc3389fc8777d36164f1bd4a80dd8f81eedd4599c264f0121886", "Super Turrican 2 32X MD+FX st2fit3 seed 2 (fit 12)", "st3"},
+    //Road Rash CD32X (MicroNut99/RoadRash32X_CD32X fpga/rrfx), built by the owner with Quartus: 23 Nov 2026 (v199-v203), 28 Nov (v204 on: register 25 bit 7, the lines' checks)
+    {"e953ff5d71497e6fbe4dac57c74f11e26ad1f3247a7adbbc2bc33eb493b199ec", "Road Rash CD32X's renderer, 23 Nov 2026", "rrfx"},
+    {"fa192e40e313afdef331287b9364695c0d23d06ae8b5627606992b4ec90c90b3", "Road Rash CD32X's renderer, 28 Nov 2026 (the lines' checks)", "rrfx"},
   };
   static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "ordbg", "orfx", "cartfx-hur", "cartfx-oj", "cartfx-stx",
                                                "cartfx-hur8", "cartfx-oj8", "cartfx-stx8",
-                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx", "dvfx", "dvfx2", "doomsfx", "neo68k"};    //the models this board has (more as cores are added)
+                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx", "dvfx", "dvfx2", "doomsfx", "neo68k", "rrfx"};    //the models this board has (more as cores are added)
 
   auto identifyRbf() -> void {
     rbfModel = "";
@@ -563,6 +566,17 @@ struct EverDrivePro : Interface {
   //its FPGA was proven against (board/dracx: the cart's C models, equal to Mednafen from power-on): the cart's thread
   //runs it at the PC Engine's master clock, and an access to those banks brings it to the accessing CPU's time first.
   //Not modelled: the engine's holds of the master clock for its own memories (no time in the game's), the save state.
+  //Road Rash CD32X's renderer core (MicroNut99/RoadRash32X_CD32X fpga/rrfx; rrfx/rrfx_board.h): map_ssf with a renderer
+  //that answers cart 0x380000-0x3DFFFF once its key is read and reads the game's data from both PSRAMs.
+  bool rrfx = false;                        //rbfModel == "rrfx"
+  RrFx rfx;
+  u32 rrV = 0; u64 rrLines = 0;             //the model's time: the VDP's lines counted (63.6 us each, NTSC)
+  auto rrNowUs() -> u64 {
+    u32 v = vdp.vcounter();
+    u32 d = v >= rrV ? v - rrV : v + vdp.frameHeight() - rrV;   //(until 13 Nov a gap over 100 lines counted as one: the core looked slow after every wait for the refresh)
+    rrLines += d; rrV = v;
+    return rrLines * 63556 / 1000;
+  }
   bool dracx = false;                       //rbfModel == "dracx"
   //OutRun CD32X's debug core (fpga/ordbg, ordbg_model.h): map_ssf and a recorder answering cart 0x3E0000-0x3EFFFF
   bool ordbg = false;                       //rbfModel == "ordbg"
@@ -1800,6 +1814,7 @@ struct EverDrivePro : Interface {
       print("[EverDrive PRO] doomsfx: DOOM CD32X's sound core (the model)\n");
     }
     dracx = rbfModel == "dracx";
+    rrfx = rbfModel == "rrfx";
     orfx = rbfModel == "orfx";
     ordbg = rbfModel == "ordbg" || orfx;
     gotx = rbfModel == "gotx";
@@ -2032,6 +2047,7 @@ struct EverDrivePro : Interface {
         }
       }
       else if(word >> 18 == neo->window) return neo->windowRead(word << 1 & 0x7ffff);
+    }
     if(huc.on && cells.live_ && word >> 18 >= 16 && word >> 18 <= 30) {   //(Sapphire docs/60: chip 1 the engine's once it runs)
       spTrap(0, {"the console read PSRAM chip 1 (bank ", word >> 18, ", +", hex((word & 0x3ffff) << 1, 5L), ") after the start: the engine's (the System Card, track 2) - read as 0xFFFF"});
       return 0xffff;
@@ -2043,6 +2059,10 @@ struct EverDrivePro : Interface {
         sxTrap(0, {"the console read PSRAM chip 1 (bank ", word >> 18, ", +", hex((word & 0x3ffff) << 1, 5L), ") after the start: on the cart the engine owns it (the card, the System Card) - read as 0xFFFF"});
         return 0xffff;
       }
+    }
+    if(rrfx) {
+      u32 local = (n22)address; u16 v;
+      if(rfx.read(local, v, rrNowUs(), m32x.stats.fbRead + m32x.stats.fbWrite + m32x.stats.sdramRead + m32x.stats.sdramWrite, [&](u32 a) -> u16 { return (u16)ram[a >> 1]; })) return v;
     }
     if(shfx) { u16 v; if(sh.read((u32)(n22)address & ~1u, v)) return v; }
     if(m92fx) { u16 v; u32 o = offset(address) & ~1u; if(mf.read(o >> 19, o & 0x7ffff, !cpu.active(), mfNow(), v)) return v; }
@@ -2310,6 +2330,7 @@ struct EverDrivePro : Interface {
     if(mxOn) { mxStop(); mx = {}; }   //(mmx: off until the key again)
     if(neo) { neo->run = false; neo->resetPending = true; neo->on = false; neo->key1 = false; }   //held until the key, then run (command 7)
     if(neo) { neo->taken = 1; neo->slot = 1; neo->slotBuf[0] = 0; neo->slotBuf[1] = 1; neo->latest = 0; neo->copying = false; }
+    rfx.reset(reset);   //(rrfx: off until its key)
     for(u32 n : range(8)) bank[n] = n;
     mode32x = 0;
     led = 0;

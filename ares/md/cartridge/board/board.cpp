@@ -9,6 +9,7 @@ extern "C" { long ares_sapx_frame = -1; }   //(Sapphire docs/68, local: the sapx
 #include "cartfx/cartfx.h"
 #include "dvfx/dvsfx/dvsfx.c"  //DevilutionCD32X FX's sound-effects core, its model (fpga/sfx/model, the definition)
 #include "dvfx/fxm/fxm.h"   //DevilutionCD32X FX: the renderer's model (the game's own, copied: dvfx/SOURCE.md5)   //the CD32X cart compositor (CD32X-BootCamp cartfx/): Hurrican, Jazz REV, SuperTux REV
+#include "rrfx/rrfx_board.h"   //Road Rash CD32X (fpga/rrfx): the EverDrive's 'rrfx' renderer core
 #include "ordbg/ordbg_model.h"   //OutRun CD32X (fpga/ordbg): the EverDrive's 'ordbg' debug core
 #include "orfx/orfx_board.h"     //OutRun CD32X (fpga/orfx): the renderer core (with ordbg: 'orfx')
 #include "shfx/shfx_board.h"     //Super Hang-On CD32X FX: the arcade's main CPU and video ('shfx')
