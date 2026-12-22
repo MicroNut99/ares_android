@@ -6,7 +6,7 @@
 //The card is a folder: ARES_EDIO_SD (default: none - every file command fails with 4, "no file", as a card without
 //the file).  The ROM's path on it: ARES_EDIO_ROM (default /SHFX.32X).  ARES_EDIO_LOG=1 prints each command.
 //Registers: +1 FIFODATA (byte), +2 FIFOSTAT (bit 15 = nothing for the CPU to read, bits 10-0 the bytes there),
-//+4 SYSSTAT, +6 TIMER (ms).  Not modelled: FWR_MEM, USB, RTC.
+//+4 SYSSTAT, +6 TIMER (ms).  0x22 USB_WR goes to the file ARES_EDIO_USB if set.  Not modelled: FWR_MEM, USB reads, RTC.
 //(dvfx branch, DevilutionCD32X FX_04.md, 21 Dec 2026) 0xCB FRD_MEM, the bulk copy (BootCamp docs/15): the MCU writes the
 //file's next bytes straight into the cart's PSRAM at an FCI address (bank x 0x80000 = the cart's byte address) - the
 //board's 'bulk' hook - and is busy for the console's measured rate, ~5,000 KB/s (2 MB in 404 ms) plus 1 ms a command
@@ -152,6 +152,15 @@ struct EdioModel {
         put(0); put(size >> 24); put(size >> 16); put(size >> 8); put(size); for(int i = 0; i < 5; i++) put(0);
         auto slash = s.find_last_of('/'); putStr(slash == std::string::npos ? s : s.substr(slash + 1));
         if(log) printf("[edio] FINFO %s -> %u\n", s.c_str(), size);
+        break;
+      }
+      case 0x22: {   //USB_WR (ed_cmd_usb_wr): the length (u16, high byte first), the bytes - to ARES_EDIO_USB (neo68k branch: Metal Slug CD32X's USB log)
+        if(!have(6)) return;
+        const u32 n = u16at(4); if(!have(6 + n)) return;
+        static FILE* usb = [] { auto e = getenv("ARES_EDIO_USB"); return e ? fopen(e, "wb") : (FILE*)nullptr; }();
+        if(usb) { fwrite(rx.data() + 6, 1, n, usb); fflush(usb); }
+        drop(6 + n); lastStatus = 0;
+        if(log) printf("[edio] USB_WR %u\n", n);
         break;
       }
       default: drop(4); lastStatus = 0; if(log) printf("[edio] command %02x: not modelled\n", cmd); break;

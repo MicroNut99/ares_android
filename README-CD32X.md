@@ -505,6 +505,7 @@ ares-headless --game OpenLaraCD32X_v14r1_PROF.cue --machine cd32x --bios-us us.b
   --press 310: --screenshot 1500:ol.ppm
 ```
 
+<<<<<<< HEAD
 ### Gate of Thunder CD32X (29 Nov 2026): the EverDrive PRO cart's engine, console timing
 
 The owner's direct captures of GoT v78-v81 (`_D` / `_DS` timing lines, Mega EverDrive PRO with the PC Engine
@@ -656,6 +657,70 @@ VRAM copy, the stamps) and writes to the cart, while the master reads the same w
 `sapx` window is not an `sh2Window()` (no `win` cost): the next thing to try for this cart is the window's reads at the
 cost the M92 window measured, and the secondary's cart reads while the master writes the frame buffer. Sources:
 Sapphire_CD32X `docs/115`, `docs/117`.
+=======
+### Calibration: Metal Slug CD32X with a CPU on the cart (v50 USB log, 10 Nov 2026)
+
+The first game measured on the console by a log instead of a screen: Metal Slug CD32X's USB log disc (its
+`docs/15_USBLOG.md`; the stack's command 102) sends, every four pictures, the 32X's vblank count, the pictures and
+the sprite strips drawn, out of the Mega EverDrive PRO's USB port. The owner played all six missions on the console
+(9,817 records, 39,268 pictures); ares (`ARES_32X_TIMING=console`, this branch, `ARES_EDIO_USB=<file>` for the same
+log) ran the same disc's attract for 14,400 frames. The places differ (play against the attract), so the two are
+compared by load - the time a picture takes against the strips it draws (the median of each band; a picture's
+time comes in whole vblanks):
+
+| Strips a picture | ares ms (pictures) | console ms (pictures) |
+|---|---|---|
+| 50-74 | 50.0 (1,424) | 50.0 (11,828) |
+| 75-99 | 50.0 (100) | 58.4 (12,616) |
+| 100-124 | 62.5 (20) | 62.5 (5,896) |
+| 125-149 | 62.5 (76) | 62.5 (2,652) |
+| 150-174 | 66.7 (72) | 66.7 (184) |
+| 0-49 | 21-38 | 38-50 (the console's: play's few-sprite moments; ares': the attract's text screens) |
+
+Where both have pictures the "console" values match the console, so v1.5's keys stay as they are. The console's
+lower frame rate in play (median 15-20 pictures a second against the attract's 25 in ares) is the load: play draws
+80-130 strips where the attract draws about 60. A same-place comparison (the attract on the console, logged) would
+tighten the 75-99 band.
+
+What ares did not show, and the log did: the core's frame copy runs ~3 ms of each vblank on the console, and a take
+during it was handed the buffer still being written (the sprite tables changing under the SH2s in every mission);
+the model's copy (`neo68k`) was instant. **Modelled now** (this branch, 10 Nov 2026): a go's copy lands word by word
+over 3 ms (`ARES_NEO68K_COPY_US=<us>`, 0 = instant as before), `latest` changes when it ends, and command 13 shows it
+(bit 10), as `neo_cart.sv` does. With it ares shows the fault: Metal Slug's log disc without the wait (`M3_TAKE_NOWAIT`),
+Mission 1's attract, 8,000 frames: 17 records with the tables changing under the SH2s (instant copy: 0). With v50's
+wait: 3 (at the boot), and 17.9 pictures a second against 24.8 - the take waits for most of a copy at every picture
+(it comes right after a vblank, when the go has just started one). The owner chose to fix it in the core: r18 has three frame buffers
+(a go copies into the one neither the SH2s' nor the latest), and the model follows it (`ARES_NEO68K_BUFFERS=2` for r17):
+the log disc on it, 0 misread records and 24.9 pictures a second; Metal Slug v51 29.0, as v49.
+
+**Correction (28 Nov 2026):** the copy's clock was the active thread's `clock()`, which the scheduler rebases: a copy
+started before a rebase did not end until the next go finished it, so every copy lasted a whole vblank and a wait for
+one timed out. The "17.9 pictures a second" for v50's wait above came from that. The copy is now timed by the master
+SH2's own cycle count (`m32x.shm.clockNow()`, the recompiler's pending cycles included): v50's wait, v55's take and
+v56's all give 15.0 pictures a second in Mission 4 with 0 misreads.
+
+**The copy's length calibrated against the console (29 Nov 2026): 10.3 ms, the new default.** r17 copies a frame as the
+lowest-priority user of its SRAM, so the copy on the console is much longer than the 3 ms first assumed. The console's
+USB logs (10 Nov, `MetalSlug_Profile/`, the v51 log disc: the take after the flip's vblank, no wait) show a misread
+(SCB2-4 read twice, different) in 26 % of Mission 4's pictures (876 of 3,392; Mission 3 24 %, Mission 2 15 %,
+Missions 1, 5 and 6 3-9 %). The same take in ares (Metal Slug from s103's vblank 250,000, `-DM3_TAKE_LATE
+-DM3_DROPDIAG`, console timing, two buffers) against the copy's length, pictures with a misread:
+
+| ARES_NEO68K_COPY_US | 3000-9000 | 10000 | 10300 | 10500 | 11000 | 12000 |
+|---|---|---|---|---|---|---|
+| misread pictures | 0 % | 5 % | 25 % | 31 % | 93 % | 100 % |
+
+(The take there falls ~10 ms after the go, so the rate climbs steeply around it; the console's copy varies with the
+SRAM's other users, which spreads the same rate over a wider range of lengths - 10.3 ms is the length that gives the
+console's Mission 4 rate, not a measured duration.) Metal Slug v58's take (it waits on command 13 at the flip) at
+10.3 ms: 0 misreads, 15.0 pictures a second as v51's take, a wait in 155 of 158 pictures, at most 1,507 reads of
+command 13, no timeout.
+
+**The SH2's clock in the W = 1 disturbance model** (29 Nov 2026): the SH2's read time is the thread clock plus the
+recompiler's cycles not yet stepped (a run of recompiled blocks steps at least 200 SH2 cycles, ~8.7 us, at once;
+the model's Window is 1 us). Anything here timing an SH2 against another thread needs the same: `clock()` alone
+lags by up to a block run.
+>>>>>>> origin/neo68k-model
 
 ### Build commands
 
