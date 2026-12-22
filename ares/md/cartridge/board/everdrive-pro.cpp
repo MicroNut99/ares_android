@@ -308,6 +308,7 @@ struct EverDrivePro : Interface {
     u16 cfgHi = 0; u32 cfg[256] = {};       //the load port: FwState's words (cd_fw.h), 0xC0 / 0xC1 the two steps
     u32 lblHi = 0, lbl = 0;                 //the sector label, its high part, then the whole
     bool full = false; u32 have = 0;        //the spare holds sector `have`
+    u32 c1n = 0;                            //(DraculaX docs/197: sectors fetched from chip 1)
     u8 sec[2048] = {};
     u8 bram[2048] = {}; bool bramSet = false;   //(DraculaX docs/118) the backup RAM's port: written before the start
     u8 pad = 0;                             //the pad (Mednafen's order), before and after the start
@@ -452,7 +453,9 @@ struct EverDrivePro : Interface {
     if(!dx.on) return step(256);
     if(getenv("DRACX_TRACE")) {   //(a line about every second of the cart's thread: the machine's state)
       static u64 n; if(++n % 83'000 == 0) print("[dracx] machine frame ", dxm_frame(), " time ", (s64)dxm_now(), " waiting ", dxm_waiting(),
-        " drive next ", dxm_drive_next(), " spare ", dx.full ? (s32)dx.have : -1, " missed ", dxm_missed(), "\n");
+        " drive next ", dxm_drive_next(), " spare ", dx.full ? (s32)dx.have : -1, " missed ", dxm_missed(),
+        " psg ctl ", hex(dxm_psg()[4], 2L), " ", hex(dxm_psg()[12], 2L), " ", hex(dxm_psg()[20], 2L), " ", hex(dxm_psg()[28], 2L), " ", hex(dxm_psg()[36], 2L), " ", hex(dxm_psg()[44], 2L),
+        " f0 ", hex(dxm_psg()[3] << 8 | dxm_psg()[2], 3L), " bal ", hex(dxm_psg()[49], 2L), " nz ", hex(dxm_psg()[39], 2L), " ", hex(dxm_psg()[47], 2L), " dda ", (u64)dxm_psg_dda(), "\n");   //(DraculaX docs/185)
     }
     s64 t0 = dxm_now(), t = dxm_run_until(t0 + 256);
     step(dxm_waiting() || t <= t0 ? 256 : (u32)(t - t0));
@@ -478,6 +481,11 @@ struct EverDrivePro : Interface {
   }
 
   //an access by the 68000 or an SH2: the machine brought to its time first
+  auto dxId() -> u32 {   //(DRACX_ID=<hex>: an older core's ID word for a test - below 0xd161 SELECT is not given, as step 60; DraculaX docs/192)
+    static u32 id = 0;
+    if(!id) { id = 0xd261; if(auto e = getenv("DRACX_ID")) { u32 v = (u32)strtoul(e, nullptr, 16); if(v) id = v; } }
+    return id;
+  }
   auto dxSync() -> void {
     if(cpu.active()) cpu.synchronize(*cartridge);
     else if(m32x.shm.active()) m32x.shm.synchronize(*cartridge);
@@ -508,6 +516,7 @@ struct EverDrivePro : Interface {
     std::vector<u8> bram;   //DRACX_BRAM=<file> (2 KB): the backup RAM at power-on, for a recording's replay (the cart: zeros)
     if(auto p = getenv("DRACX_BRAM")) if(FILE* f = fopen(p, "rb")) { bram.resize(2048); if(fread(bram.data(), 1, 2048, f) != 2048) bram.clear(); fclose(f); }
     if(bram.empty() && dx.bramSet) bram.assign(dx.bram, dx.bram + 2048);   //(docs/118: what the 68000 wrote to the port)
+    dxm_stamp_flag = dxId() == 0xd261;   //(DraculaX docs/200, step 61b: the stamps' bit 15 = written during the display)
     if(!dxm_power(dx.rom.data(), bram.empty() ? nullptr : bram.data(), (const s32*)dx.tab, dxSector, this)) {
       print("[EverDrive PRO] dracx: the disc's table from the load port was not taken\n"); return;
     }
@@ -518,11 +527,23 @@ struct EverDrivePro : Interface {
     print("[EverDrive PRO] dracx: the engine started (tracks ", dx.tab[0], "-", dx.tab[1], ", lead-out ", (s32)dx.tab[2], ")\n");
   }
 
+  static auto dxFeedLog(u32 lbl) -> void {   //(DRACX_FEEDLOG=<file>: the sectors fed, in order - written or fetched from chip 1)
+    if(auto p = getenv("DRACX_FEEDLOG")) { static FILE* f = fopen(p, "w"); if(f) { fprintf(f, "%u\n", (unsigned)lbl); fflush(f); } }
+  }
   //window 7's bank (docs/100 §2): what a read there does and answers (false: the bank's own memory answers)
   auto dxRead7(u32 off, n16& value) -> bool {
     if(off < 0x10000) { dx.lbl = dx.lblHi << 12 | (off >> 4 & 0xfff); dx.full = false; return false; }   //label, low
     if(off >= 0x10000 && off < 0x12000) { dx.lblHi = off >> 4 & 0x1ff; return false; }                  //label, high
-    if(off >= 0x48000 && off < 0x49000) { dx.pad = off >> 4; if(dx.on && dxMasks.empty()) dxm_pad_now(dx.pad); return false; }
+    if(off >= 0x20000 && off < 0x30000 && dxId() >= 0xd162 && dxId() < 0xd200) {   //(DraculaX docs/197, step 62: the chip-1 fetch - slot k at chip 1 +
+      //0x40000 + k x 2 KB, the launcher's file in banks 16-27; the core reads it into the spare itself in 0.26-0.46 ms,
+      //the model at once: the spare full with the label's sector, register word 2 bit 1 never seen)
+      u32 base = (16 << 18) + ((off >> 4 & 0xfff) + 128) * 1024;
+      for(u32 n : range(1024)) { n16 w = ram[base + n]; dx.sec[2 * n] = w >> 8; dx.sec[2 * n + 1] = w; }
+      dx.full = true; dx.have = dx.lbl; dx.c1n++; dxFeedLog(dx.lbl);
+      return false;
+    }
+    if(off >= 0x48000 && off < 0x49000) { dx.pad = off >> 4; if(dxId() < 0xd161) dx.pad &= ~4u;   //(step 60 and before: SELECT never given, map_ssf_dx's dx_btn)
+      if(dx.on && dxMasks.empty()) dxm_pad_now(dx.pad); return false; }
     if(off >= 0x40000 && off < 0x40100) {                                                                //the registers
       dxSync();
       if(off >> 1 == 0x40080 >> 1 && !dx.on && dx.armed) dxStart();   //(not before: the 32X's own boot reads the cart there)
@@ -531,7 +552,7 @@ struct EverDrivePro : Interface {
       if(off & 0x10) {   //(DraculaX docs/125, step 22: the console diagnostic's words - the model has no PC or edge count: 0)
         u32 k = off >> 1 & 7;
         value = k == 4 ? (n16)(dx.on ? dxm_frame() : 0) : k == 5 ? (n16)want : k == 6 ? (n16)((dx.armed ? 0x8000 : 0) | (dx.on ? 0x4000 : 0))
-              : k == 7 ? (n16)0xd122 : (n16)0;
+              : k == 7 ? (n16)dxId() : (n16)0;   //(the core's ID: step 61 - the CD unit's log, SELECT given; DraculaX docs/191)
         return true;
       }
       if(off & 8) value = (n16)a;                                               //word 4: CD-DA's play's start, 15-0
@@ -548,7 +569,7 @@ struct EverDrivePro : Interface {
       u32 b = off & 0x7fe;
       if(upper) dx.sec[b] = data >> 8;
       if(lower) { dx.sec[b + 1] = data; if(b == 0x7fe) { dx.full = true; dx.have = dx.lbl;
-        if(auto p = getenv("DRACX_FEEDLOG")) { static FILE* f = fopen(p, "w"); if(f) { fprintf(f, "%u\n", (unsigned)dx.lbl); fflush(f); } } } }   //(the sectors fed, in order: DraculaX docs/171)
+        dxFeedLog(dx.lbl); } }   //(the sectors fed, in order: DraculaX docs/171)
     } else if(off >= 0x50000 && off < 0x50800) {                                //the backup RAM (docs/118): bytes 2k, 2k + 1
       u8* b = dx.on ? dxm_bram() : dx.bram; u32 k = off & 0x7fe;
       if(upper) b[k] = data >> 8;
@@ -577,6 +598,9 @@ struct EverDrivePro : Interface {
     else if(w < 0x600) value = dxm_colors()[w - 0x400] & 0x1ff;
     else if(w < 0x700) value = dxm_sat()[w - 0x600];
     else if(w < 0x705) value = dxm_snapshot()[w - 0x700];
+    else if(w == 0x705) value = dxm_cdlog_wp();                //(DraculaX docs/191: + 0x20e0a, the CD unit's log's write pointer)
+    else if(w >= 0x780 && w < 0x800) value = dxm_cdlog()[w & 0x7f];   //(+ 0x20f00-0x20fff: the log, 128 words)
+    else if(w >= 0xa00) value = dxm_psg()[w & 0x1ff];   //(DraculaX docs/185: + 0x21400-0x217ff, the PSG's registers kept for the 32X)
     else if(w >= 0x800) value = dxm_lines()[(w & 0xff) * 2 + (w >> 8 & 1)] & (w & 0x100 ? 0x1ff : 0x3ff);   //(docs/105: X, then Y, a line)
     else value = 0;
     return true;
