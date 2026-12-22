@@ -469,6 +469,8 @@ struct EverDrivePro : Interface {
 
   struct RbfKnown { const char* sha256; const char* name; const char* model; };
   static constexpr RbfKnown rbfKnown[] = {
+    //DevilutionCD32X FX step 10 (FX_14.md section 7, 22 Dec 2026): the sound core's kit 2 (the interpolation filter)
+    {"a38eafb45c4a21c61de08d46db4ea6cbfc4308a8dbad04abe038dae2b03c53f6", "DevilutionCD32X FX DVFX12c (renderer + sound effects, kit 2)", "dvfx2"},
     //DevilutionCD32X FX step 9 (FX_14.md, the owner's Quartus 25.1 Lite, 21 Dec 2026): the renderer and the sound core
     {"759c58ed126139663f25134892d238a92c503ad4d0a68c1797bc6620a7428ec1", "DevilutionCD32X FX DVFX12 (renderer + sound effects)", "dvfx2"},
     //krikzz/mega-ed-pub 7064f45, fpga/fpga_pro/*/output_files/mega-pro.rbf (MIT); map_ssf also built

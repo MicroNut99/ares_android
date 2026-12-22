@@ -83,7 +83,7 @@ static const int16_t ima_step[89] = {7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21
     4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623,
     27086, 29794, 32767};
 static const int8_t ima_idx[8] = {-1, -1, -1, -1, 2, 4, 6, 8};
-static const int32_t W[3] = {21845, 43691, 65536};
+static const int32_t TAP[24] = DVSFX_TAPS;
 
 void dvsfx_tick(dvsfx_t *s, const uint16_t *bank, uint32_t nwords, int16_t *l, int16_t *r)
 {
@@ -102,27 +102,35 @@ void dvsfx_tick(dvsfx_t *s, const uint16_t *bank, uint32_t nwords, int16_t *l, i
                 v->len = (uint32_t)rd(bank, nwords, e + 2) << 16 | rd(bank, nwords, e + 3);
                 v->on = v->len > 0;
             }
-            v->pos = 0; v->pred = 0; v->prev = 0; v->idx = 0;
+            v->pos = 0; v->pred = 0; v->idx = 0;
+            for (int k = 0; k < 8; k++) v->h[k] = 0;
         }
         if (!v->on) continue;
         if (s->ph == 0) {
-            if (v->pos >= v->len) { v->on = 0; continue; }
+            if (v->pos >= v->len + 8) { v->on = 0; continue; }
+            int32_t nx = 0;              /* (past the end: zeros, the filter's tail) */
+            if (v->pos < v->len) {
             uint16_t wd = rd(bank, nwords, v->start + (v->pos >> 2));
             int nib = (wd >> (12 - 4 * (v->pos & 3))) & 15;
             int32_t st = ima_step[v->idx], d = st >> 3;
             if (nib & 4) d += st;
             if (nib & 2) d += st >> 1;
             if (nib & 1) d += st >> 2;
-            v->prev = v->pred;
             v->pred = nib & 8 ? v->pred - d : v->pred + d;
             if (v->pred > 32767) v->pred = 32767;
             if (v->pred < -32768) v->pred = -32768;
             v->idx = (int16_t)(v->idx + ima_idx[nib & 7]);
             if (v->idx < 0) v->idx = 0;
             if (v->idx > 88) v->idx = 88;
+            nx = v->pred;
+            }
+            for (int k = 7; k > 0; k--) v->h[k] = v->h[k - 1];
+            v->h[0] = nx;
             v->pos++;
         }
-        int32_t x = v->prev + (int32_t)(((int64_t)(v->pred - v->prev) * W[s->ph]) >> 16);
+        int32_t acc = 0;
+        for (int k = 0; k < 8; k++) acc += TAP[3 * k + s->ph] * v->h[k];
+        int32_t x = acc >> 14;
         accl += (x * v->vl) >> 7;
         accr += (x * v->vr) >> 7;
     }

@@ -17,7 +17,7 @@ extern "C" {
  * (0x3DFFF0); the renderer's command port (0x3E0000-0x3FFFFF) is untouched. */
 #define DVSFX_CMD     0x3DC000
 #define DVSFX_STATUS  0x3DC200
-#define DVSFX_KIT     0x0001
+#define DVSFX_KIT     0x0002     /* 2: the interpolation filter (DVFX 12c); 1: straight lines (DVFX 12) */
 enum { DVSFXS_MAGIC = 0, DVSFXS_KIT, DVSFXS_ACTIVE, DVSFXS_CMDS, DVSFXS_BAD, DVSFXS_TICKS, DVSFXS_LASTOP, DVSFXS_COUNT,
     DVSFXS_N };
 #define DVSFX_MAGIC   0x4456      /* 'DV' */
@@ -38,9 +38,14 @@ enum { DVSFXS_MAGIC = 0, DVSFXS_KIT, DVSFXS_ACTIVE, DVSFXS_CMDS, DVSFXS_BAD, DVS
  * none); then the sounds: IMA ADPCM, mono, 14,700 Hz - word w holds samples 4w .. 4w + 3, the first in its top nibble;
  * each sound's decoder starts at predictor 0, index 0.
  * Output: a sample every third output sample (14,700 x 3 = 44,100): the core counts its output samples 0, 1, 2 (one
- * count for all voices); at 0 each playing voice decodes its next sample (prev = the last one), or ends when it has
- * none left; its output is prev + ((cur - prev) x W >> 16), W = 21845, 43691, 65536 at counts 0, 1, 2. A voice
- * started (PLAY) reads its entry at the next output sample and plays from it: until its first decode, prev = cur = 0. */
+ * count for all voices); at 0 each playing voice decodes its next sample into its history h[0..7] (h[0] the newest),
+ * and after its last sample takes 8 zeros (the filter's tail) before it ends; its output at count p is
+ * (sum over k = 0..7 of DVSFX_TAP[3k + p] x h[k]) >> 14 - a 24-tap low-pass at 6 kHz (kaiser 6, gain 3), the
+ * interpolation from 14,700 to 44,100 Hz (DVFX 12c: kit 1's straight lines left images of the sound above 7.35 kHz
+ * 13 dB under it; this 46 dB with the bank cut at 6 kHz). A voice started (PLAY) reads its entry at the next output
+ * sample, its history zero. */
+#define DVSFX_TAPS { -8, 30, 158, 267, 72, -620, -1468, -1460, 514, 4635, 9546, 12908, \
+                     12908, 9546, 4635, 514, -1460, -1468, -620, 72, 267, 158, 30, -8 }
 #define DVSFX_BANK_CART  0x800000
 #define DVSFX_BANK_MAGIC 0x5344
 #define DVSFX_RATE       14700
@@ -49,9 +54,10 @@ typedef struct {
     uint8_t  on, look;
     uint16_t id;
     uint8_t  vl, vr;
-    uint32_t start, len, pos;    /* pos: samples decoded */
-    int32_t  pred, prev;
+    uint32_t start, len, pos;    /* pos: samples decoded (and zeros after the last) */
+    int32_t  pred;
     int16_t  idx;
+    int32_t  h[8];               /* the history, h[0] the newest */
 } dvsfx_voice_t;
 
 typedef struct {
