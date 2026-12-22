@@ -66,8 +66,20 @@
 //    the registers and C itself. After a reset the launcher is put back in bank 0, as starting it
 //    again from the EverDrive menu would.
 
+//fpga-rayman (merged into main 21 Dec 2026): a custom mega-pro.rbf beside the launcher can add hardware to the cart. With
+//ARES_RAYFX=1 this board has Rayman CD32X's compositor (MicroNut99/Rayman_32X_RAM fpga/model/rayfx.h: the reference
+//model, the same C) - SH2 reads of cart 0x3E0000-0x3FFFFF go to it once its key is read; off by default (the
+//standard EverDrive). A green run here is never a console pass.
 struct EverDrivePro : Interface {
   using Interface::Interface;
+  rfx_t ray;                     //(Rayman CD32X's compositor, fpga-rayman: ARES_RAYFX=1)
+  bool rayPresent = false;
+  static auto rayCart(void* ctx, u32 addr) -> u8 {
+    auto& self = *(EverDrivePro*)ctx;
+    u32 word = self.offset((n24)(addr & ~1u)) >> 1;
+    n16 w = self.ram[word];
+    return addr & 1 ? (u8)w.byte(0) : (u8)w.byte(1);
+  }
   Memory::Writable<n16> ram;     //16 MB: bank n is words n << 18 ... (n << 18) + 0x3ffff
   n5 bank[8];                    //the bank in each 512 KB window
   n1 mode32x;                    //X
@@ -1961,6 +1973,9 @@ struct EverDrivePro : Interface {
     //pattern instead of 0xffff, so a program that reads memory it never wrote shows it at once (an AND
     //with 0xffff hid the cartridge boot's Word RAM bug, 25 Oct 2026)
     for(u32 address : range(ram.size())) ram.write(address, (n16)(address * 0x9e37 + 0x5a5a));
+    rayPresent = getenv("ARES_RAYFX") && getenv("ARES_RAYFX")[0] == '1';
+    ray.cart = &EverDrivePro::rayCart; ray.ctx = this;
+    rfx_reset(&ray);
     ramCart = pak->attribute("ramcart").boolean();
     cdBoot  = ramCart && !pak->attribute("bootable").boolean();
     writeProtect = pak->attribute("writeProtect").boolean();
@@ -2123,6 +2138,10 @@ struct EverDrivePro : Interface {
       }
     }
     u32 word = offset(address) >> 1;
+    if(rayPresent && !cpu.active()) {  //an SH2 read the compositor answers (fpga-rayman)
+      uint16_t v;
+      if(rfx_read(&ray, (u32)(n22)address, &v)) return v;
+    }
     if(neo) {                                         //the core's window (neo68k): a cart address range, or a bank
       u32 local = (n22)address;
       if(neo->windowAddr) {
@@ -2428,6 +2447,7 @@ struct EverDrivePro : Interface {
     if(neo) { neo->run = false; neo->resetPending = true; neo->on = false; neo->key1 = false; }   //held until the key, then run (command 7)
     if(neo) { neo->taken = 1; neo->slot = 1; neo->slotBuf[0] = 0; neo->slotBuf[1] = 1; neo->latest = 0; neo->copying = false; }
     rfx.reset(reset);   //(rrfx: off until its key)
+    rfx_reset(&ray);
     for(u32 n : range(8)) bank[n] = n;
     mode32x = 0;
     led = 0;
@@ -2453,6 +2473,11 @@ struct EverDrivePro : Interface {
     s(distFirst);
     s(distLast);
     s(distData);
+    if(rayPresent) {  //the compositor's state (fpga-rayman)
+      s(ray.on); s(ray.key); s(ray.ncmd); s(ray.need); s(ray.cmd); s(ray.pic);
+      for(auto& row : ray.filled) s(row);
+      s(ray.bg); s(ray.bg_addr); s(ray.bg_w); s(ray.bg_v); s(ray.bg_n); s(ray.b_end); s(ray.b_f);
+    }
     if(s.reading()) cartridge->cartOff = cartOff;
   }
 };
