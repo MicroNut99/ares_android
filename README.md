@@ -2,10 +2,16 @@
 
 [![License: ISC](https://img.shields.io/badge/License-ISC-blue.svg)](https://github.com/higan-emu/ares/blob/master/LICENSE)
 
+> **New in v1.18 (22 Dec 2026):** every working branch is in main (Devilution FX, DOOM's sound core, Metal Slug's Neo Geo
+> 68000, Road Rash, Tomba 12, Dracula X, Rayman, Jumping Flash, MegaSD), and **SD card controllers for deep SD card
+> storage**: the Mega EverDrive PRO's MCU and the new **Mega EverDrive X7** cart (its SD card by SPI, from public notes,
+> unproven on a console) - Settings → Options, or `--ramcart-type x7 --sdcard <folder|image>`. The Linux build now comes
+> with every update in `cd32x-latest`. Details: [README-CD32X.md, "The SD card"](README-CD32X.md#the-sd-card-controllers-for-deep-storage-v118-22-dec-2026).
+>
 > **This is ares CD32X**: ares v148 with the Sega CD 32X RAM cart (16 MB, carts 1-9), for
-> Windows and Android. How to use it, how to build it (Windows, Android, and the `ares-headless`
+> Windows, Linux and Android. How to use it, how to build it (Windows, Android, and the `ares-headless`
 > test tool) and every build and command-line switch: **[README-CD32X.md](README-CD32X.md)**.
-> Downloads: the `cd32x-latest` (Windows) and `android-latest` (Android) releases, and the numbered `cd32x-v*` releases
+> Downloads: the `cd32x-latest` (Windows, Linux) and `android-latest` (Android) releases, and the numbered `cd32x-v*` releases
 > (Windows, Linux, Android; v1.13: MD+ plays its music from the SD card; v1.14: Super Hang-On CD32X FX's cart core,
 > the EverDrive's SD-card I/O; v1.15: the M92 cart core of R-Type Leo / Gunforce2 32X MD+FX, its game RAM and saves; v1.16: Sapphire CD32X's cart core, `sapx`, and its console timing; v1.17: R-Type Leo / Gunforce2 32X MD+FX play - `m92host` beside ares; v1.18: every branch in main, SD card controllers - the PRO's MCU and the X7's SPI).
 > The Mega EverDrive X7 with a 32X, as measured on the console (ares v1.18 models its mapper, and its SD card from public notes): **[README-EVERDRIVE-X7.md](README-EVERDRIVE-X7.md)**.

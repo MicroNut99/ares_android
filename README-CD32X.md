@@ -1,5 +1,12 @@
 # ares CD32X
 
+> **New in v1.18 (22 Dec 2026):** every working branch merged into main; **SD card controllers** - the Mega EverDrive
+> PRO's MCU (a folder as the card) and the **Mega EverDrive X7** (Settings → Options → *Mega EverDrive X7*; its SD card
+> by SPI: a card image or a folder, from public notes, unproven on a console) - choose the card in Settings → Options →
+> *EverDrive SD card*, or `--ramcart-type x7 --sdcard <folder|image>` headless. See
+> [The SD card: controllers for deep storage](#the-sd-card-controllers-for-deep-storage-v118-22-dec-2026). The Linux
+> build (`ares-cd32x-linux-x64-cd32x-latest.tar.gz`) now comes with every update in `cd32x-latest`.
+
 ares v148 with a **RAM cart** for Sega CD + 32X ("CD32X") games: the cart that the
 Kobo / OpenLara / OpenJazz / Hurrican / SuperTux / OutRun / Sonic CD boot stacks copy
 the game into. Without it those discs stop at the boot splash in every emulator.
@@ -13,8 +20,9 @@ the game into. Without it those discs stop at the boot splash in every emulator.
    (US), `bios_CD_J.bin` (Japan) and `bios_CD_E.bin` (Europe): ares uses them by default.
    (Or set them in **Settings → Firmware → Mega CD**.) The 32X boot ROMs are built in.
 3. **Settings → Options → Mega Drive Settings**: `Mega CD 32X: RAM cart` is on by
-   default. Pick the **cart type** (the paged **16MB-PCB-CD32X**, or a **Mega EverDrive PRO**:
-   see below) and which **cart (1-9)** is in the slot; **Create** makes that cart as a blank
+   default. Pick the **cart type** (the paged **16MB-PCB-CD32X**, a **Mega EverDrive PRO**, or a **Mega EverDrive X7**:
+   see below) and which **cart (1-9)** is in the slot; *EverDrive SD card* picks the folder or image that is the cart's
+   SD card (see "The SD card" below); **Create** makes that cart as a blank
    16 MB file (it asks before replacing one that exists). *Write-protect* if wanted. The choice
    applies at the next load.
 4. **Load → Sega → Mega CD 32X**, pick the game's `.cue`.
