@@ -71,7 +71,7 @@
 //model, the same C) - SH2 reads of cart 0x3E0000-0x3FFFFF go to it once its key is read; off by default (the
 //standard EverDrive). A green run here is never a console pass.
 //The cart geometry engine of Jumping Flash CD32X (a custom mega-pro.rbf on the console: krikzz's SSF
-//mapper plus the engine), on with ARES_JFGEO=1.  The engine is JumpingFlash_CD32X's reference model,
+//mapper plus the engine): the rbf model "jfgeo" (a mega-pro.rbf.ares sidecar saying jfgeo), or ARES_JFGEO=1.  The engine is JumpingFlash_CD32X's reference model,
 //fpga/jfgeo/jfgeo.c (copied into jfgeo/; keep the two the same): window 0's fourth 512 KB, cart
 //0x180000-0x1fffff, is the engine whatever bank is switched there; jfgeo.h has the register map.
 //Timing: a GO makes the frame at once (into the buffer the SH2s are not reading) and the engine
@@ -548,10 +548,13 @@ struct EverDrivePro : Interface {
     //build 12 (Tomba_CD32X docs/15-16, 23 Nov 2026): the PS1's CPU in the engine (tmips), the model unit gone (rbf md5 6aedb692;
     //its op 8 latches the GTE register addressed before - 'tomba12' models that, 'tomba12b' the source's C_GR1)
     {"d53a4968ae24ee5cee7b7f3d42cf22f53aedfcc3702a5ab3f732fabe37323e3b", "Tomba CD32X engine build 12", "tomba12"},
+    //MicroNut99/JumpingFlash_CD32X fpga/jfgeo (map_ssf + the cart geometry engine) at 4afaa87, Quartus 25.1std
+    //Lite on the owner's PC, 7 Nov 2026 (a rebuild of other sources needs its "jfgeo" sidecar)
+    {"aeaddfec1c2dfa70d7ea523450d6f796c0142cecabb441a895a6d10d83ba31d0", "Jumping Flash CD32X core (SSF + geometry engine)", "jfgeo"},
   };
   static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "ordbg", "orfx", "cartfx-hur", "cartfx-oj", "cartfx-stx",
                                                "cartfx-hur8", "cartfx-oj8", "cartfx-stx8",
-                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx", "dvfx", "dvfx2", "doomsfx", "neo68k", "rrfx", "tomba12", "tomba12b"};    //the models this board has (more as cores are added)
+                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx", "dvfx", "dvfx2", "doomsfx", "neo68k", "rrfx", "tomba12", "tomba12b", "jfgeo"};    //the models this board has (more as cores are added)
 
   auto identifyRbf() -> void {
     rbfModel = "";
@@ -2040,7 +2043,11 @@ struct EverDrivePro : Interface {
     ray.cart = &EverDrivePro::rayCart; ray.ctx = this;
     rfx_reset(&ray);
     ramCart = pak->attribute("ramcart").boolean();
-    if(auto v = getenv("ARES_JFGEO"); v && v[0] == '1') geoOn = true;
+    //Jumping Flash's engine: on when the mega-pro.rbf beside the launcher is its core (a "jfgeo" sidecar,
+    //fpga/jfgeo/quartus/build_jfgeo.bat writes it), as on the console; ARES_JFGEO=1 / 0 forces it on / off
+    geoOn = rbfModel == "jfgeo";
+    if(auto v = getenv("ARES_JFGEO"); v && v[0]) geoOn = v[0] == '1';
+    if(geoOn) print("[EverDrive PRO] Jumping Flash cart geometry engine (jfgeo) in window 3\n");
     cdBoot  = ramCart && !pak->attribute("bootable").boolean();
     writeProtect = pak->attribute("writeProtect").boolean();
 
