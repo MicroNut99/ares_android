@@ -1,3 +1,10 @@
+ares CD32X v1.19 - the X7's SD card as the console has it; DevilutionCD32X FX DVFX12c (22 Dec 2026)
+
+- v1.19: **the Mega EverDrive X7's SD card by the registers the console has** (krikzz's map, proven on the owner's X7, run 5D06): `0xA130E0` data (a write clocks a byte, a read gives it back), `0xA130E6` bit 0 the card not selected, bits 1 + 2 the 16-bit auto-read mode (the first read a dummy, the CRC taken by the mode) - in place of v1.18's guess at `0xA130E2`. The probe that passed on the console runs to its end in ares with the same data and sums. Writing (CMD24) is modelled, not yet run on a console.
+- v1.19: a 68000 read of `0x880000-0x9FFFFF` with RV = 1 never ends on the console: ares now says so (`[32X TRAP]` with the PC); `ARES_RV68K_TRAP=1` stops there (exit code 9).
+- v1.19: DevilutionCD32X FX DVFX12c: the sound core's kit 2 (the interpolation filter), its `mega-pro.rbf` known by its SHA-256.
+- A green run here is never a console pass.
+
 ares CD32X v1.18 - every branch in main; SD card controllers (22 Dec 2026)
 
 - v1.18: **the branches are in main**: DevilutionCD32X FX's renderer and sound core (`dvfx`, `dvfx2`) and DOOM CD32X's sound core (`doomsfx`) side by side, the MCU's bulk copy (FRD_MEM) feeding both; D32XR's MegaSD ID; Metal Slug CD32X's Neo Geo 68000 on the cart (`neo68k`, its frame copy, `ARES_EDIO_USB`); Road Rash CD32X's renderer (`rrfx`, both cores by SHA-256); Tomba CD32X engine build 12 (`tomba12`); DraculaX CD32X's later steps (`dracx` stamps, `ARES_32X_XOFF`, `ARES_32X_HIDE`, `DRACX_ID`); Rayman CD32X's compositor (`ARES_RAYFX=1`); Jumping Flash CD32X's geometry engine (`jfgeo`, by SHA-256 or `ARES_JFGEO=1`).
