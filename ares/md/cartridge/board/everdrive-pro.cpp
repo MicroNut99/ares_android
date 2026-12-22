@@ -87,7 +87,7 @@ struct EverDrivePro : Interface {
   //The cart model (the pak's "everdriveModel"): "pro" (the default, everything above) or "x7" - the Mega EverDrive X7
   //(README-EVERDRIVE-X7.md, console 22 Dec 2026): the same extended SSF mapper; no MCU (no FIFO at 0xA130D0, no MD+), no
   //FPGA configuration from the card; the I/O block (the mapper's registers read back 0x0000, the SD card's SPI at
-  //0xA130E2-E7) answers the 68000 only with RV = 1; bank 31's upper 256 KB keeps its odd bytes through a reset but not
+  //0xA130E0-E7) answers the 68000 only with RV = 1; bank 31's upper 256 KB keeps its odd bytes through a reset but not
   //through a power-off. The SD card controller follows the model (sdcard/sdcard.hpp; ARES_SD_CONTROLLER to try another).
   bool x7 = false;
   SdCard sd;

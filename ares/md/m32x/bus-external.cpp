@@ -17,6 +17,15 @@ auto M32X::readExternal(n1 upper, n1 lower, n24 address, n16 data) -> n16 {
     return vdp.bbram[address >> 1 & 0xffff];
   }
 
+  //RV = 1: the cart is at 0x000000 and nothing answers a read here - on the console it never ends (the X7's SD probe, runs
+  //5D01-5D03, and DOOM's first X7 build, 22 Dec 2026: black screens). Said each time a new place does it, the first
+  //8; ARES_RV68K_TRAP=1 also stops ares there (exit code 9), as the console stops
+  if(address >= 0x880000 && address <= 0x9fffff && dreq.vram) {
+    static u32 n, lastPc; static int stop = getenv("ARES_RV68K_TRAP") && getenv("ARES_RV68K_TRAP")[0] == '1';
+    if((u32)cpu.r.pc != lastPc && n < 8) { n++; lastPc = (u32)cpu.r.pc; fprintf(stderr, "[32X TRAP] the 68000 reads 0x%06x with RV = 1 (PC %06x): the console stops here\n", (u32)address, lastPc); }
+    if(stop) { fflush(nullptr); _exit(9); }
+  }
+
   if(address >= 0x880000 && address <= 0x8fffff) {
     if(!dreq.vram) {
       address &= 0x7ffff;

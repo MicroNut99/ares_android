@@ -1,8 +1,8 @@
 # The Mega EverDrive X7 with a 32X: what the console does (22 Dec 2026)
 
 ares models the Mega EverDrive **PRO** (`--ramcart-type everdrive`) and, since v1.18 (22 Dec 2026), the X7 as far as
-this page measured it (`--ramcart-type x7`, desktop: Settings → Options → *Mega EverDrive X7*; its SD card by SPI from the
-public notes, unproven - README-CD32X.md, "The SD card"). These are console results on an
+this page measured it (`--ramcart-type x7`, desktop: Settings → Options → *Mega EverDrive X7*; its SD card by SPI,
+reading proven on the console - README-CD32X.md, "The SD card"). These are console results on an
 X7, measured with the X7 mapper probe (SDCard-DeepStorage, `xseries/x7probe/`: runs 7A07 and 7A08, the owner's videos),
 so a game built for the X7 knows what ares does not show. One X7, one SD card.
 

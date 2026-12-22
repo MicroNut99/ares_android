@@ -4,9 +4,9 @@
 //
 //  "medpro"  the Mega EverDrive PRO: krikzz's MCU behind the FIFO at 0xA130D0 (edio.hpp) - its file system, the FIFO
 //            reads, the bulk copy into the cart's PSRAM. The card is a folder. Proven on the console (16-21 Dec 2026).
-//  "x7"      the Mega EverDrive X7 (the X series): the card's SPI lines at 0xA130E2-E7 (x7.hpp) - the game speaks SPI
-//            and FAT itself. The card is an image file or a folder (made into a FAT32 volume). UNPROVEN: the
-//            register map is the public notes', the X7's SD probe has not run on a console.
+//  "x7"      the Mega EverDrive X7 (the X series): the card's SPI port at 0xA130E0-E7 (x7.hpp) - the game speaks SPI
+//            and FAT itself. The card is an image file or a folder (made into a FAT32 volume). Reading proven on the
+//            console (22 Dec 2026, SDCard-DeepStorage xseries/x7sd, run 5D06).
 //  "none"    no controller: the I/O block's SD registers do not answer.
 //
 //Chosen by the cart model (the EverDrive PRO: medpro; the X7: x7), or by ARES_SD_CONTROLLER=<name> to try another on

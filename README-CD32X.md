@@ -164,7 +164,7 @@ cart model, in `ares/md/cartridge/board/sdcard/` (more as each cart's probe runs
 | Controller | Cart | From the game | The card in ares | Status |
 |---|---|---|---|---|
 | `medpro` | Mega EverDrive PRO (`--ramcart-type everdrive`) | krikzz's MCU behind the FIFO at `0xA130D0` (`edio.hpp`): its file system - DIR_LD, FOPN, FRD, FWR, FPTR, FINFO, the bulk copy FRD_MEM into the cart's PSRAM with SYSSTAT's busy bit | a **folder** | proven on the console (16-21 Dec 2026); speeds here mean nothing (the MCU's timer steps a millisecond a read) |
-| `x7` | Mega EverDrive X7 (`--ramcart-type x7`) | the card's **SPI lines** at `0xA130E2-E7` (`x7.hpp`): the game speaks SPI and FAT itself | a **card image** (a raw file: its sectors from 0), or a **folder** made into a FAT32 volume at load (an MBR, one partition at sector 2048, 4 KB clusters, long names; the folder is never changed - the game's writes stay in memory for the session) | **unproven**: the register map is the public notes' (below); only the X7's mapper is measured |
+| `x7` | Mega EverDrive X7 (`--ramcart-type x7`) | the card's **SPI port** at `0xA130E0-E7` (`x7.hpp`): the game speaks SPI and FAT itself | a **card image** (a raw file: its sectors from 0), or a **folder** made into a FAT32 volume at load (an MBR, one partition at sector 2048, 4 KB clusters, long names; the folder is never changed - the game's writes stay in memory for the session) | reading proven on the console (22 Dec 2026, run 5D06); writing not yet |
 | `none` | - | the SD registers do not answer | - | |
 
 **Choosing the card:** headless `--sdcard <folder|image>`; desktop Settings → Options → *EverDrive SD card* (Folder ... /
@@ -172,25 +172,27 @@ Image ...); or `ARES_SD=<path>` (and, for the PRO, `ARES_EDIO_SD=<folder>` as be
 controller; `ARES_SD_CONTROLLER=medpro|x7|none` tries another on the same cart. `ARES_SD_LOG=1` prints the SPI card's
 commands, `ARES_X7_LOG=1` every X7 register access, `ARES_EDIO_LOG=1` the PRO's MCU commands.
 
-**The X7's registers as modelled** (the public notes - blog-5et Feb 2025, Sonic Retro Apr 2024 - with krikzz's SPI bits
-from his other carts; every "assumed" waits for the X7's SD probe, and `x7.hpp` is the one place to correct):
-`0xA130E2` data - a write sends D0-D7 (a byte write to `0xA130E3`, or a word), or with bit 3 of `0xA130E6` two bytes
-(D15-D8 first); a read gives what came back; with bit 4 a read itself first sends `0xFF`/`0xFFFF` (assumed).
-`0xA130E4` status - `0x40xx` with an SDHC card (measured idle `0x400D`), bit 0 the SPI not busy (assumed; a transfer
-takes no time here). `0xA130E6` configuration - bit 0 USB (measured `0x0001` after the menu), bit 1 SS (set = the card
-not selected, assumed), bit 2 full speed, bit 3 16-bit, bit 4 read mode (assumed). The card behind it: SDHC version 2 in
+**The X7's registers** (krikzz's `extended_ssf-v2.txt`; proven on the owner's X7, 22 Dec 2026: SDCard-DeepStorage
+`xseries/x7sd`, run 5D06 - v1.18's map, `0xA130E2` data and other configuration bits, came from public notes and was wrong):
+`0xA130E0` data - a write clocks a byte (D0-D7) and a read gives the byte that came back; with bits 1 + 2 of `0xA130E6`
+(16-bit auto-read) every read gives a word and fetches the next, the first read a dummy, the sector's CRC taken by the mode.
+`0xA130E4` status - `0x400D`. `0xA130E6` configuration - bit 0 = 1 the card not selected, bits 1 + 2 the auto-read mode.
+The console reads 202 KB/s in that mode, 103 KB/s a byte at a time; ares models no time. Writing (CMD24) is modelled but
+has not run on a console. The card behind it: SDHC version 2 in
 SPI mode (CMD0, 8, 9, 10, 12, 13, 16, 17, 18, 24, 25, 55, 58; ACMD41 ready at the second, ACMD13, 23), CRCs not checked.
+
+**The 68000 and the cart with RV = 1:** a read of `0x880000`-`0x9FFFFF` while RV = 1 never ends on the console. ares
+answered it; now it says so (`[32X TRAP] ... with RV = 1 (PC ...)`), and `ARES_RV68K_TRAP=1` stops there (exit code 9).
 
 **The X7 cart model** (README-EVERDRIVE-X7.md, console 22 Dec 2026): the PRO's extended SSF mapper; the I/O block
 (the SPI and the mapper's registers, which read back `0x0000`) answers the 68000 only with RV = 1 when the 32X is on;
 no MCU (nothing at `0xA130D0`), no MD+, no `mega-pro.rbf`; bank 31's upper 256 KB keeps its odd bytes through a reset
 but not a power-off (ares fills them with noise when the cart is loaded, as after the X7's power came back).
 
-**Checked in ares (22 Dec 2026, not on a console):** a 68000 test ROM (`SEGA SSF`, `--machine md --ramcart-type x7
---sdcard <folder>`) speaking SPI to the X7 model: CMD0 `01`, CMD8 `01 .. AA`, ACMD41 ready at the second, CMD58's OCR
-`C0`, the MBR (`55AA`, the partition at 2048), the FAT32 boot sector, the root directory, a 3 MB file found by its 8.3
-name with the right size, its first 2 KB read with CMD18 by 16-bit reads in read mode - the sum equal to the file's - and
-a block written with CMD24 (`05`) and read back the same. The same folder through the PRO's MCU (`--ramcart-type
+**Checked in ares against the console (22 Dec 2026):** the probe that passed on the X7 (`X7SD.32X`, run 5D06) runs to
+its end on this model (`--machine 32x --ramcart-type x7 --sdcard <image>`) with the console's results: the card started,
+FAT32 mounted, the folder and the file found, the test files right in both modes, DOOM_II.WAD's 3,358,293 bytes with the
+sum `D5BB8D40`. (v1.18's test ROM spoke the old, wrong registers.) The same folder through the PRO's MCU (`--ramcart-type
 everdrive`): STATUS `A5`, FOPN, FRD of 512 bytes, the sum equal. The folder's FAT32 volume passes `fsck.fat` and
 `mtools` reads every file back byte for byte.
 

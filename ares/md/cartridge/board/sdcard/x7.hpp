@@ -1,23 +1,20 @@
-//The Mega EverDrive X7's SD card from the game side (the X series: X3, X5, X7): the card's SPI lines in the I/O block at
-//0xA130E2-0xA130E7, no MCU and no file system - the game speaks SPI to the card and reads FAT itself.
+//The Mega EverDrive X7's SD card from the game side: the card's SPI port in the I/O block at 0xA130E0-0xA130E7, no MCU
+//and no file system - the game speaks SPI to the card and reads FAT itself.
 //
-//UNPROVEN. Only the X7's mapper and the I/O block's idle values have been measured on a console (SDCard-DeepStorage
-//xseries/x7probe, runs 7A07 / 7A08, 22 Dec 2026: E4 = 0x400D and E6 = 0x0001 with RV = 1, the registers silent with
-//RV = 0). The register map below is the public notes' (blog-5et Feb 2025, Sonic Retro Apr 2024: E2 the data register,
-//"word sized data to the SD card", E4 status, high byte 0x40 with an SDHC card, E6 configuration, bit 0 USB) completed
-//with krikzz's SPI bits from his other carts (the Master EverDrive's CFG_SPI_SS / CFG_SPI_FULL_SPEED, the EverDrive 64's
-//SPI_CFG_RD / 1BIT). Everything marked "assumed" waits for the X7's SD probe; change it here, in one place, when that
-//probe has run. A green run in ares is never a console pass.
+//PROVEN on the console (the owner's X7, 22 Dec 2026: SDCard-DeepStorage xseries/x7sd, run 5D06): krikzz's register map
+//(extended_ssf-v2.txt and his ssf-ex sample), a FAT32 SDHC card started, files found, read with CMD18 in both modes and
+//their sums right - 202 KB/s in the 16-bit auto-read mode, 103 KB/s a byte at a time. (v1.18 had a map from public notes,
+//0xA130E2 data and other configuration bits: wrong, replaced here.) Writing (CMD24) is modelled, not yet run on the console.
 //
-//  0xA130E2  data (word). A write sends a byte to the card - D0-D7 (a byte write to 0xA130E3, or a word write) - or,
-//            with the 16-bit bit set, two bytes (D15-D8 first). A read gives what came back: D0-D7, or both bytes.
-//            With the read bit set, a read of the register itself first sends 0xFF (or 0xFFFF), so a block can be read
-//            with a plain move loop. (assumed)
-//  0xA130E4  status (read). 0x40xx with an SDHC card (as measured: 0x400D idle); bit 0 set: the SPI is not busy -
-//            always, a transfer here takes no time. (bit 0 assumed)
-//  0xA130E6  configuration (read / write). Bit 0 USB (measured 0x0001 after the menu; the USB is not modelled),
-//            bit 1 SS (assumed: set = the card NOT selected, the line high, as krikzz's SPI_SS on his other carts),
-//            bit 2 SPI full speed (assumed; no effect here), bit 3 16-bit transfers (assumed), bit 4 read mode (assumed).
+//  0xA130E0  data. A write clocks one byte (D0-D7) out to the card and latches the byte that came back; a read gives it.
+//            With configuration bits 1 + 2 (16-bit auto-read) a read gives the latched word (the first byte in D15-D8)
+//            and fetches the next two bytes: the first read after the mode is turned on is a dummy, and by the time a
+//            sector's 256 words are read the mode has taken its CRC. A write in that mode is a fault ([X7SD TRAP]).
+//  0xA130E4  status (read): 0x400D on the console.
+//  0xA130E6  configuration. Bit 0: 1 = the card not selected; bits 1 + 2: 16-bit auto-read. Read back 0x0001 at the start.
+//
+//The block answers with RV = 1 only (everdrive-pro.cpp). No time is modelled: a transfer here is instant, so a speed
+//measured in ares says nothing about the console's.
 //
 //The card: an SdImage (a raw image file, or a folder made into a FAT32 volume), from the cart's "sdcard" attribute
 //(headless --sdcard, desktop Settings > Options) or ARES_SD. ARES_SD_LOG=1 prints the card's commands; ARES_X7_LOG=1
@@ -25,11 +22,12 @@
 struct X7Sd {
   SdImage image;
   SpiSd card;
-  u16 cfg = 0x0001;                          //as measured after the X7's menu
-  u16 last = 0xffff;                         //what came back
+  u16 cfg = 0x0001;
+  u16 last = 0x00ff;                         //the byte that came back
+  u16 latch = 0xffff;                        //auto-read: the word the next read gives
   bool log = false;
 
-  static constexpr u16 CfgUsb = 1 << 0, CfgSs = 1 << 1, CfgFull = 1 << 2, Cfg16 = 1 << 3, CfgRead = 1 << 4;
+  static constexpr u16 CfgOff = 1 << 0, CfgAuto = 3 << 1;
 
   auto load(const std::string& path) -> bool {
     log = getenv("ARES_X7_LOG") != nullptr;
@@ -42,21 +40,20 @@ struct X7Sd {
     return ok;
   }
 
-  auto power() -> void { cfg = 0x0001; last = 0xffff; card.reset(); apply(); }
-  auto apply() -> void { card.select(!(cfg & CfgSs)); }
+  auto power() -> void { cfg = 0x0001; last = 0x00ff; latch = 0xffff; card.reset(); apply(); }
+  auto apply() -> void { card.select(!(cfg & CfgOff)); }
+  auto autoRead() const -> bool { return (cfg & CfgAuto) == CfgAuto; }
 
-  auto xfer(u16 v) -> u16 {
-    if(cfg & Cfg16) { u8 h = card.transfer(v >> 8), l = card.transfer(v & 0xff); return h << 8 | l; }
-    return 0xff00 | card.transfer(v & 0xff);
-  }
-
-  auto owns(u32 address) const -> bool { return address >= 0xa130e2 && address <= 0xa130e7; }
+  auto owns(u32 address) const -> bool { return address >= 0xa130e0 && address <= 0xa130e7; }
 
   auto readIO(u32 address, n16 data) -> n16 {
     n16 v = data;
     switch(address & 0xe) {
-    case 0x2: v = (cfg & CfgRead) ? (last = xfer(0xffff)) : last; break;
-    case 0x4: v = (image.sectors() ? 0x4000 : 0x0000) | 0x000d; break;
+    case 0x0:
+      if(autoRead()) { v = latch; u8 h = card.transfer(0xff), l = card.transfer(0xff); latch = h << 8 | l; }
+      else v = last;
+      break;
+    case 0x4: v = (image.sectors() ? 0x4000 : 0x0000) | 0x000d; break;   //(without a card: assumed)
     case 0x6: v = cfg; break;
     }
     if(log) printf("[X7] r %06x -> %04x\n", address, (u32)v);
@@ -66,9 +63,9 @@ struct X7Sd {
   auto writeIO(u32 address, n1 upper, n1 lower, n16 data) -> void {
     if(log) printf("[X7] w %06x %04x %d%d\n", address, (u32)data, (int)upper, (int)lower);
     switch(address & 0xe) {
-    case 0x2:
-      if(cfg & Cfg16) last = xfer(data);
-      else last = xfer(lower ? (u16)(data & 0xff) : (u16)(data >> 8));
+    case 0x0:
+      if(autoRead()) { static u32 n; if(n++ < 4) fprintf(stderr, "[X7SD TRAP] a write to 0xA130E0 in the auto-read mode\n"); }
+      last = card.transfer(data & 0xff);
       break;
     case 0x6: cfg = data; apply(); break;
     }
