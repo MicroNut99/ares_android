@@ -1,17 +1,28 @@
 name: ares CD32X (Linux)
 # Builds desktop ares (GTK3) and ares-headless for Linux x64 and attaches them to a release of this
-# repository as ares-cd32x-linux-x64-<tag>.tar.gz. Run by hand (Actions > ares CD32X (Linux) > Run workflow).
+# repository as ares-cd32x-linux-x64-<tag>.tar.gz. Runs on every push to main (into cd32x-latest, beside the Windows zip),
+# on a tag cd32x-v* (into that tag's release), or by hand (Actions > ares CD32X (Linux) > Run workflow).
 # The same steps as the build checked by hand on Ubuntu 24.04 (2 Nov 2026): the GUI starts, ares-headless boots
 # a CD32X disc with the EverDrive launcher.
 on:
+  push:
+    branches: [ main ]
+    tags: [ 'cd32x-v*' ]
+    paths-ignore: [ '**.md' ]
   workflow_dispatch:
     inputs:
       release_tag:
         description: 'The release to attach the Linux build to (e.g. cd32x-v1.5)'
         required: true
-        default: 'cd32x-v1.5'
+        default: 'cd32x-latest'
 permissions:
   contents: write
+concurrency:
+  group: cd32x-linux-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  # the release this build goes into: the dispatch's input, else the pushed tag, else cd32x-latest (a push to main)
+  TAG: ${{ github.event.inputs.release_tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || 'cd32x-latest' }}
 jobs:
   linux-x64:
     runs-on: ubuntu-24.04
@@ -39,8 +50,6 @@ jobs:
         bash tools/m92host/fetch_fbneo.sh fbneo-m92
         bash tools/m92host/build.sh fbneo-m92 m92out linux
     - name: Package
-      env:
-        TAG: ${{ github.event.inputs.release_tag }}
       run: |
         P=pkg/ares-cd32x-linux-x64
         mkdir -p $P
@@ -79,7 +88,6 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
         GH_REPO: ${{ github.repository }}
-        TAG: ${{ github.event.inputs.release_tag }}
       run: |
         # the Windows build makes the release when it finishes: wait for it (up to an hour) rather than fail
         for i in $(seq 60); do gh release view "$TAG" >/dev/null 2>&1 && break; echo "waiting for the release $TAG ($i min)"; sleep 60; done
