@@ -105,6 +105,8 @@ struct EverDrivePro : Interface {
   string rbfModel;        //"" (no file: the built-in SSF mapper), "ssf", or what it was found to be
   struct RbfKnown { const char* sha256; const char* name; const char* model; };
   static constexpr RbfKnown rbfKnown[] = {
+    //DevilutionCD32X FX step 9 (FX_14.md, the owner's Quartus 25.1 Lite, 21 Dec 2026): the renderer and the sound core
+    {"759c58ed126139663f25134892d238a92c503ad4d0a68c1797bc6620a7428ec1", "DevilutionCD32X FX DVFX12 (renderer + sound effects)", "dvfx2"},
     //krikzz/mega-ed-pub 7064f45, fpga/fpga_pro/*/output_files/mega-pro.rbf (MIT); map_ssf also built
     //byte-identical with Quartus 25.1std Lite on the owner's PC (Metal Slug docs/14)
     {"00bb72f427bcc35ba7486386a9f65cdce6ce9089981716e0f386fb8563946327", "krikzz map_ssf (the extended SSF mapper)", "ssf"},
