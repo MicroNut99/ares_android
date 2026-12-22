@@ -7,6 +7,7 @@ namespace sapx {
 }
 extern "C" { long ares_sapx_frame = -1; }   //(Sapphire docs/68, local: the sapx engine's last frame - harness)
 #include "cartfx/cartfx.h"
+#include "dvfx/dvsfx/dvsfx.c"  //DevilutionCD32X FX's sound-effects core, its model (fpga/sfx/model, the definition)
 #include "dvfx/fxm/fxm.h"   //DevilutionCD32X FX: the renderer's model (the game's own, copied: dvfx/SOURCE.md5)   //the CD32X cart compositor (CD32X-BootCamp cartfx/): Hurrican, Jazz REV, SuperTux REV
 #include "ordbg/ordbg_model.h"   //OutRun CD32X (fpga/ordbg): the EverDrive's 'ordbg' debug core
 #include "orfx/orfx_board.h"     //OutRun CD32X (fpga/orfx): the renderer core (with ordbg: 'orfx')

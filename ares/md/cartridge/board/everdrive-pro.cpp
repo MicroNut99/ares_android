@@ -186,7 +186,7 @@ struct EverDrivePro : Interface {
   };
   static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "ordbg", "orfx", "cartfx-hur", "cartfx-oj", "cartfx-stx",
                                                "cartfx-hur8", "cartfx-oj8", "cartfx-stx8",
-                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx", "dvfx"};    //the models this board has (more as cores are added)
+                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx", "dvfx", "dvfx2"};    //the models this board has (more as cores are added)
 
   auto identifyRbf() -> void {
     rbfModel = "";
@@ -960,7 +960,16 @@ struct EverDrivePro : Interface {
   //command; a PSRAM read at 0xE00000 or above (banks 28-31, never used: bank 31 is the EverDrive's save RAM); a read of the
   //PSRAM the MCU is filling from the SD card. Not modelled: the reads done again (the console's and the MCU's), the
   //renderer's time per command. DVFX_TRACE=1 prints each picture. A green run here is never a console pass.
-  bool dvOn = false;                        //rbfModel == "dvfx"
+  bool dvOn = false;                        //rbfModel == "dvfx" or "dvfx2"
+  //DevilutionCD32X FX's sound-effects core (fpga/sfx, DVFX 12): the 'dvfx2' configuration - the renderer above and,
+  //beside it, eight voices of IMA ADPCM from the second PSRAM (after DOOM CD32X's doomsfx). Console reads of cart
+  //0x3DC000 + 2b send the byte b, of 0x3DC200 + 2k read status word k; the sound: the model (dvfx/dvsfx, equal to the
+  //core sample for sample in Verilator), 44,100 Hz. DVSFX_LOG=n prints the first n command bytes.
+  bool dsOn = false;                        //rbfModel == "dvfx2"
+  dvsfx_t* ds = nullptr;
+  std::vector<uint16_t> dsBank;             //the second PSRAM's words (cart 0x800000 on), as the MCU's copies leave them
+  Node::Audio::Stream dsStream;
+  f64 dsOwed = 0;
   struct Dv {
     bool on = false; u8 key = 0;
     std::vector<u16> cmd;                   //the command being gathered
@@ -1075,6 +1084,7 @@ struct EverDrivePro : Interface {
       u32 b = (addr + i) & 0xffffff; n16& w = self.ram[b >> 1];
       if(b & 1) w.byte(0) = d[i]; else w.byte(1) = d[i];
       if(!self.dvMem.empty()) self.dvMem[b] = d[i];
+      if(b >= 0x800000 && !self.dsBank.empty()) self.dsBank[(b - 0x800000) >> 1] = (u16)w;
     }
     if((addr & 0xffffff) + n > 0xe00000) print("[edio TRAP] the SD card's copy reached ", hex(addr + n, 6L), ": banks 28-31 are never used\n");
   }
@@ -1390,8 +1400,18 @@ struct EverDrivePro : Interface {
       for(u32 n : range(0x40000)) cfxSram[n] = (u16)(n * 0x9e37 + 0x5a5a);
       cfxReset();
     }
-    dvOn = rbfModel == "dvfx";
+    dvOn = rbfModel == "dvfx" || rbfModel == "dvfx2";
     if(dvOn) dvReset();
+    dsOn = rbfModel == "dvfx2";
+    if(dsOn) {
+      if(!ds) ds = new dvsfx_t;
+      dvsfx_reset(ds);
+      dsBank.assign(0x400000, 0);
+      dsStream = cartridge->node->append<Node::Audio::Stream>("DVFX SFX");
+      dsStream->setChannels(2);
+      dsStream->setFrequency(44100);
+      print("[EverDrive PRO] dvfx2: DevilutionCD32X FX's sound core (the model) beside the renderer\n");
+    }
     edio.ctx = this; edio.bulk = &EverDrivePro::edioBulk; edio.nowUs = &EverDrivePro::edioNow;
     dracx = rbfModel == "dracx";
     orfx = rbfModel == "orfx";
@@ -1639,6 +1659,16 @@ struct EverDrivePro : Interface {
       n16 v;
       if(cfxRead((u32)(n22)address, v)) return v;
     }
+    if(dsOn) {   //(dvfx2: the sound core's window, before the renderer's - the core answers its status renderer on or off)
+      const u32 a = (u32)(n22)address & ~1u;
+      if(a >= 0x3dc000 && a < 0x3dc400) {
+        static int dslog = getenv("DVSFX_LOG") ? atoi(getenv("DVSFX_LOG")) : 0;
+        if(a < 0x3dc200) {
+          if(dslog > 0) { dslog--; print("[dvsfx] byte ", hex((a - 0x3dc000) >> 1, 2L), "\n"); }
+          dvsfx_byte(ds, (u8)((a - 0x3dc000) >> 1));
+        } else return (n16)dvsfx_status(ds, (int)((a >> 1) & 7));
+      }
+    }
     if(dvOn && !cpu.active() && (u32)(n22)address >= 0x3c0000) {   //(dvfx: the renderer's window, once keyed)
       n16 v;
       if(dvRead((u32)(n22)address, v)) return v;
@@ -1672,11 +1702,17 @@ struct EverDrivePro : Interface {
   auto vblank(bool line) -> void override {
     if(line) mdp.frame(Region::PAL() ? 49.701 : 59.923);
     if(line) mfFrames++;
+    if(line && dsOn && dsStream) {   //(dvfx2: the frame's samples, the commands of the frame taken at their reads)
+      dsOwed += 44100.0 / (Region::PAL() ? 49.701 : 59.923);
+      u32 n = (u32)dsOwed; dsOwed -= n;
+      while(n--) { int16_t l, r; dvsfx_tick(ds, dsBank.data(), (uint32_t)dsBank.size(), &l, &r); dsStream->frame(l / 32768.0, r / 32768.0); }
+    }
   }
 
   auto unload() -> void override {
     if(m92fx) mf.report();
     mdp.unload(cartridge->node);
+    if(dsStream) { cartridge->node->remove(dsStream); dsStream.reset(); }
   }
 
   auto write(n1 upper, n1 lower, n24 address, n16 data) -> void override {
