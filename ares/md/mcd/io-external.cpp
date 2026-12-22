@@ -130,6 +130,7 @@ auto MCD::writeExternalIO(n1 upper, n1 lower, n24 address, n16 data) -> void {
   if(address == 0xa1200e) {
     // 8-bit register mapped into 16-bit gate array
     // All writes go to the high byte (special case)
+    { static int l = getenv("ARES_SUBCMD_LOG") ? 1 : 0; if(l && (u32)data.byte(1) != (u32)communication.cfm) fprintf(stderr, "[subcmd] %02x cfs %02x c %04x %04x %04x pc %06x\n", (u32)data.byte(1), (u32)communication.cfs, (u32)communication.command[0], (u32)communication.command[1], (u32)communication.command[2], (u32)cpu.r.pc); }
     communication.cfm = data.byte(1);
   }
 
