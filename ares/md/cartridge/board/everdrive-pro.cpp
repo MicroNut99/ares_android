@@ -2384,8 +2384,12 @@ struct EverDrivePro : Interface {
     if(line && dmOn && dmStream) {   //(doomsfx: the frame's samples, the commands of the frame taken at their reads)
       dmOwed += 44100.0 / (Region::PAL() ? 49.701 : 59.923);
       u32 n = (u32)dmOwed; dmOwed -= n;
-      dm->ring_busy = edio.copying() && (edio.copyAddr >> 23 & 3) == 2;   //(the MCU has the SRAM chip: the core plays from its queue)
-      while(n--) { int16_t l, r; sfx_tick(dm, dmBank.data(), (uint32_t)dmBank.size(), &l, &r); dmStream->frame(l / 32768.0, r / 32768.0); }
+      //the MCU has the SRAM chip for its copies: the core plays from its queue meanwhile. The frame's samples are made
+      //here all at once, so the frame's copies are taken as one stretch at its start (kit 6: a busy bit read once a
+      //frame kept the chip for the whole frame whenever a copy ran at that moment - samples held that the console's
+      //core, with 2 ms copies, never holds)
+      u32 busyN = (u32)(edio.sramUs * 441 / 10000); edio.sramUs = 0;
+      while(n--) { dm->ring_busy = busyN != 0; if(busyN) busyN--; int16_t l, r; sfx_tick(dm, dmBank.data(), (uint32_t)dmBank.size(), &l, &r); dmStream->frame(l / 32768.0, r / 32768.0); }
     }
   }
 
