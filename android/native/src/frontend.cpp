@@ -299,7 +299,7 @@ struct Session::Impl : ares::Platform {
       port->allocate();
       port->connect();
     }
-    if(auto port = root->find<ares::Node::Port>("Mega CD/Disc Tray")) {
+    if(auto port = root->find<ares::Node::Port>("Mega CD/Disc Tray"); port && !getenv("ARES_NO_DISC")) {   //(ARES_NO_DISC=1: the tray empty)
       port->allocate();
       port->connect();
     }

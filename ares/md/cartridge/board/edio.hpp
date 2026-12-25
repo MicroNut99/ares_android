@@ -26,6 +26,7 @@ struct EdioModel {
   void (*bulk)(void* ctx, u32 addr, const u8* data, u32 n) = nullptr;
   u64 (*nowUs)(void* ctx) = nullptr;
   u64 copyUntil = 0; u32 copyAddr = 0, copyLen = 0; u64 copies = 0;
+  u64 sramUs = 0;   //the time the copies to the SRAM chip (0x1000000) took, until the board takes it (doomsfx's stream)
   bool strobe = false;
   auto copying() -> bool { return copyUntil && nowUs && nowUs(ctx) < copyUntil; }
 
@@ -137,6 +138,7 @@ struct EdioModel {
         u64 now = nowUs ? nowUs(ctx) : 0;
         copyUntil = now + 1000 + (u64)n * 1000000 / (kbs * 1024);
         copyAddr = addr; copyLen = n; copies++;
+        if((addr >> 23 & 3) == 2) sramUs += copyUntil - now;
         lastStatus = 0;   //(a short read: the MCU copies what there is)
         if(log) printf("[edio] FRD_MEM %06x %u (%zu), busy %u us\n", addr, n, got, (u32)(copyUntil - now));
         break;

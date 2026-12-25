@@ -184,6 +184,11 @@ SPI mode (CMD0, 8, 9, 10, 12, 13, 16, 17, 18, 24, 25, 55, 58; ACMD41 ready at th
 **The 68000 and the cart with RV = 1:** a read of `0x880000`-`0x9FFFFF` while RV = 1 never ends on the console. ares
 answered it; now it says so (`[32X TRAP] ... with RV = 1 (PC ...)`), and `ARES_RV68K_TRAP=1` stops there (exit code 9).
 
+**A Sega CD with an empty tray:** `ARES_NO_DISC=1` with `--disc <any .cue>` (headless) attaches the Sega CD and leaves the
+tray empty - how a cartridge game that uses the Sega CD for its sound only is played. A game that has the Sub-CPU read a
+file waits for good there (DOOM's X7 build, 22 Dec 2026, found this way). `ARES_SUBCMD_LOG=1` prints each command the
+68000 writes to the Sub-CPU (`0xA1200E`), with the first three command words and the PC.
+
 **The X7 cart model** (README-EVERDRIVE-X7.md, console 22 Dec 2026): the PRO's extended SSF mapper; the I/O block
 (the SPI and the mapper's registers, which read back `0x0000`) answers the 68000 only with RV = 1 when the 32X is on;
 no MCU (nothing at `0xA130D0`), no MD+, no `mega-pro.rbf`; bank 31's upper 256 KB keeps its odd bytes through a reset
