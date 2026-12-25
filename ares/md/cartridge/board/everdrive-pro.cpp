@@ -471,6 +471,13 @@ struct EverDrivePro : Interface {
   static constexpr RbfKnown rbfKnown[] = {
     //DevilutionCD32X FX step 10 (FX_14.md section 7, 22 Dec 2026): the sound core's kit 2 (the interpolation filter)
     {"a38eafb45c4a21c61de08d46db4ea6cbfc4308a8dbad04abe038dae2b03c53f6", "DevilutionCD32X FX DVFX12c (renderer + sound effects, kit 2)", "dvfx2"},
+    //the DOOM32X_SDFX / OpenLara32X_SDFX sound core (fpga/doomsfx; the built files: MicroNut99/SDCard-DeepStorage rbf/),
+    //the owner's Quartus builds: kit 3 (DOOM V11-V15), kit 4 (OpenLara V3), kit 5 (DOOM V17), kit 6 (DOOM V18 / V19,
+    //OpenLara V4). One model, at kit 6: it plays what the older kits play, and says kit 6 to the game
+    {"feb7d9f9179366bbfb7c1fdfd6db99ece0812e72059d299e6997b0ba10878ff4", "the DOOM32X_SDFX sound core, kit 3 (mono music)", "doomsfx"},
+    {"1c63156d043a3ce863e36defc320469e926709f63f8fcbb903e8599ee7e9f7b7", "the DOOM32X_SDFX sound core, kit 4 (stereo music)", "doomsfx"},
+    {"3ace00742d98dd52fb7c3c52e953ec87a93bc679358534743595bf7f0efe0ae3", "the DOOM32X_SDFX sound core, kit 5 (the music streamed)", "doomsfx"},
+    {"8e8b3fa6978d98002399b319a649a8d30595c5281f6554931d058a1daa821e7c", "the DOOM32X_SDFX sound core, kit 6 (the music streamed at 44,100 Hz)", "doomsfx"},
     //DevilutionCD32X FX step 9 (FX_14.md, the owner's Quartus 25.1 Lite, 21 Dec 2026): the renderer and the sound core
     {"759c58ed126139663f25134892d238a92c503ad4d0a68c1797bc6620a7428ec1", "DevilutionCD32X FX DVFX12 (renderer + sound effects)", "dvfx2"},
     //krikzz/mega-ed-pub 7064f45, fpga/fpga_pro/*/output_files/mega-pro.rbf (MIT); map_ssf also built
