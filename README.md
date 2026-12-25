@@ -2,6 +2,12 @@
 
 [![License: ISC](https://img.shields.io/badge/License-ISC-blue.svg)](https://github.com/higan-emu/ares/blob/master/LICENSE)
 
+> **New in v1.20 (25 Dec 2026):** the Mega EverDrive PRO's **sound core of DOOM32X_SDFX and OpenLara32X_SDFX at kit 6**:
+> 6 effect voices and music **streamed from the SD card in stereo at 44,100 Hz**, no Sega CD. Its `mega-pro.rbf` (kit 3
+> to kit 6) is known by its SHA-256: give ares the game's folder as the card and start the `.32x`. Both games run on
+> the console with it. Details: [README-CD32X.md, "The sound core"](README-CD32X.md#the-sound-core-of-doom32x_sdfx-and-openlara32x_sdfx-v120-25-dec-2026);
+> the built cores and how to use them in a game: [SDCard-DeepStorage](https://github.com/MicroNut99/SDCard-DeepStorage).
+>
 > **New in v1.18 (22 Dec 2026):** every working branch is in main (Devilution FX, DOOM's sound core, Metal Slug's Neo Geo
 > 68000, Road Rash, Tomba 12, Dracula X, Rayman, Jumping Flash, MegaSD), and **SD card controllers for deep SD card
 > storage**: the Mega EverDrive PRO's MCU and the new **Mega EverDrive X7** cart (its SD card by SPI, from public notes,
@@ -13,8 +19,8 @@
 > test tool) and every build and command-line switch: **[README-CD32X.md](README-CD32X.md)**.
 > Downloads: the `cd32x-latest` (Windows, Linux) and `android-latest` (Android) releases, and the numbered `cd32x-v*` releases
 > (Windows, Linux, Android; v1.13: MD+ plays its music from the SD card; v1.14: Super Hang-On CD32X FX's cart core,
-> the EverDrive's SD-card I/O; v1.15: the M92 cart core of R-Type Leo / Gunforce2 32X MD+FX, its game RAM and saves; v1.16: Sapphire CD32X's cart core, `sapx`, and its console timing; v1.17: R-Type Leo / Gunforce2 32X MD+FX play - `m92host` beside ares; v1.18: every branch in main, SD card controllers - the PRO's MCU and the X7's SPI).
-> The Mega EverDrive X7 with a 32X, as measured on the console (ares v1.18 models its mapper, and its SD card from public notes): **[README-EVERDRIVE-X7.md](README-EVERDRIVE-X7.md)**.
+> the EverDrive's SD-card I/O; v1.15: the M92 cart core of R-Type Leo / Gunforce2 32X MD+FX, its game RAM and saves; v1.16: Sapphire CD32X's cart core, `sapx`, and its console timing; v1.17: R-Type Leo / Gunforce2 32X MD+FX play - `m92host` beside ares; v1.18: every branch in main, SD card controllers - the PRO's MCU and the X7's SPI; v1.19: the X7's SD card as the console has it; v1.20: the DOOM32X_SDFX / OpenLara32X_SDFX sound core at kit 6, music streamed from the SD card).
+> The Mega EverDrive X7 with a 32X, as measured on the console (ares models its mapper, and from v1.19 its SD card by the registers the console has): **[README-EVERDRIVE-X7.md](README-EVERDRIVE-X7.md)**.
 > SEGA CD32X by MicroNut99 2026. The rest of this page is upstream ares' README.
 
 **ares** is a multi-system emulator that began development on October 14th, 2004.

@@ -205,6 +205,30 @@ everdrive`): STATUS `A5`, FOPN, FRD of 512 bytes, the sum equal. The folder's FA
 `medpro` section 4b). ares says so once (`[edio TRAP]`) and answers anyway; `ARES_EDIO_MDP=1` drops the bytes as the
 console does.
 
+### The sound core of DOOM32X_SDFX and OpenLara32X_SDFX (v1.20, 25 Dec 2026)
+
+A 32X game on the Mega EverDrive PRO with **no Sega CD**: the cart's FPGA plays the sound. The core (`fpga/doomsfx` in
+MicroNut99/D32XR_FX, branch `sdcard`; the built files in MicroNut99/SDCard-DeepStorage `rbf/`) is krikzz's `map_ssf`,
+unchanged, with a sound player beside it: 6 effect voices from a bank in the cart's second memory chip, and a music
+voice. ares models it as the rbf model `doomsfx` - the C definition the RTL equals sample for sample in Verilator.
+
+- **Kit 6** (v1.20): the music voice plays stereo files and **a track streamed from the SD card**: the game has the MCU
+  copy the file 8 KB at a time into the cart's 512 KB SRAM chip (the MCU's `0x1000000`, a ring), the core reads it
+  through a queue of 128 words and not while the MCU has the chip, at 22,050 or 44,100 Hz. Status word 8
+  (`0x3FFE10`): the ring's place; word 9: the samples held for an empty queue.
+- **The `.rbf` is known by its SHA-256**, kit 3 (DOOM32X_SDFX V11-V15), kit 4, kit 5 and kit 6 (DOOM32X_SDFX V18 / V19,
+  OpenLara32X_SDFX V4): no `.ares` sidecar. One model serves them all and says kit 6 to the game.
+- **To run a game**: the EverDrive PRO as the cart, the game's folder as the card (`--sdcard <the folder that holds
+  DOOM32X_SDFX/>`, or `ARES_EDIO_SD`), the `.32x` with `mega-pro.rbf` beside it as the game. Headless:
+  `ARES_32X_TIMING=console ares-headless --machine 32x --game <.32x> --ramcart-type everdrive --ramcart-boot <.32x>
+  --sdcard <card folder>`.
+- **Against the console** (the owner's PRO, 25 Dec 2026): the time both SH2s stand still for the stream's pieces, a
+  second - DOOM32X_SDFX V18 19.0 ms on the console, 18 in ares; OpenLara32X_SDFX V4 15-18 ms, 14-16 in ares. The
+  console's core held 29-30 samples at a track's start; ares holds none. The MCU's copies into the SRAM chip keep the
+  model from the ring for their own time, taken at the start of the frame's samples.
+- What ares did not show: V18's crackling in busy scenes on the console (six voices and the music, each at the core's
+  full scale, into the mix's clamp) - the model clamps the same way, but no test here played a busy scene.
+
 ### Error traps and injected faults (11 Nov 2026)
 
 ares answers every read at once, has no address glitches, loses no word on the bus and has no MCU taking the cart's
