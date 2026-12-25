@@ -14,9 +14,11 @@ extern "C" {
    SFX_CMD (build.sh checks). */
 #define SFX_CMD      0x3FFC00
 #define SFX_STATUS   0x3FFE00
-#define SFX_KIT      0x0004      /* kit 3: the music voice; kit 4: it plays stereo files too, and from the bank's place */
+#define SFX_KIT      0x0005      /* kit 3: the music voice; kit 4: stereo files, and from the bank's place; kit 5: a
+                                    track of any length, streamed through the cart's 512 KB SRAM chip */
 /* status words */
-enum { SFXS_MAGIC = 0, SFXS_KIT, SFXS_ACTIVE, SFXS_CMDS, SFXS_BAD, SFXS_TICKS, SFXS_LASTOP, SFXS_COUNT, SFXS_N };
+enum { SFXS_MAGIC = 0, SFXS_KIT, SFXS_ACTIVE, SFXS_CMDS, SFXS_BAD, SFXS_TICKS, SFXS_LASTOP, SFXS_COUNT, SFXS_RING, SFXS_N };
+/* SFXS_RING (word 8, kit 5): the stream's place - the ring's word the core fetches next, / 4 (0-65535) */
 #define SFX_MAGIC    0x5346      /* 'SF' */
 
 /* ---- the command bytes: a byte with bit 7 set starts a command, its data bytes are 0-127 -----------------------
@@ -58,6 +60,17 @@ enum { SFXS_MAGIC = 0, SFXS_KIT, SFXS_ACTIVE, SFXS_CMDS, SFXS_BAD, SFXS_TICKS, S
 #define SFX_MUSIC_STEREO 0x0001   /* word 1 */
 #define SFX_MUSF_LOOP   0x01     /* MUSIC's flags */
 #define SFX_MUSF_LOW    0x02
+#define SFX_MUSF_STREAM 0x04
+/* ---- the stream (kit 5): MUSIC with flags bit 2.  The file is not in the PSRAM: the game feeds it, in order, into
+   the cart's SRAM chip (512 KB: the MCU's address 0x1000000, a chip krikzz's SSF mapper does not use) as a ring -
+   the file's first bytes at the ring's start, on and round.  The core reads the ring a word at a time into a queue of
+   SFX_MFIFO words, a word a sample at most and none while the MCU has the chip (its copy of the next piece: the queue
+   plays on meanwhile), takes the header's four words from the queue, then the samples.  Empty queue: the last sample
+   held.  At the file's end with loop: the decoders start again and the samples go on with the ring's next word - the
+   game feeds the file's samples (from byte 8, the words they fill) again.  SFXS_RING tells the game where the core
+   is: it may write up to just behind that. */
+#define SFX_RING_WORDS 0x40000
+#define SFX_MFIFO      512
 
 typedef struct {
     uint8_t  on, look;           /* look: the bank entry still to read (PLAY) */
@@ -79,6 +92,12 @@ typedef struct {
     int16_t  m_idx;
     int32_t  m_pred, m_prev;
     uint8_t  m_st, m_low;        /* kit 4: a stereo file; at the chip's start */
+    uint8_t  m_stream, m_sact, m_hc;     /* kit 5: a stream; it runs (header or samples); header words taken */
+    uint16_t m_magic, m_lenhi, m_cw;
+    uint16_t mf[SFX_MFIFO], mf_r, mf_w, mf_n;
+    uint32_t m_rp;               /* the ring's next word */
+    const uint16_t *ring;        /* the host's: the SRAM chip's words (SFX_RING_WORDS), 0 = none */
+    uint8_t  ring_busy;          /* the host's: the MCU has the chip during this sample */
     int16_t  m_idxr;
     int32_t  m_predr;
     uint32_t m_pos, m_len;

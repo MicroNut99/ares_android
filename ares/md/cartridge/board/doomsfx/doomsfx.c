@@ -6,7 +6,9 @@ static int32_t clamp16(int32_t x) { return x > 32767 ? 32767 : x < -32768 ? -327
 
 void sfx_reset(sfx_t *s)
 {
+    const uint16_t *ring = s->ring;
     memset(s, 0, sizeof *s);
+    s->ring = ring;
     s->st[SFXS_MAGIC] = SFX_MAGIC;
     s->st[SFXS_KIT] = SFX_KIT;
 }
@@ -56,10 +58,12 @@ static void run(sfx_t *s)
         for (int i = 0; i < SFX_VOICES; i++) { s->v[i].on = 0; s->v[i].look = 0; }
         break;
     case SFX_OP_MUSIC:
-        s->m_vol = a[0]; s->m_loop = a[1] & 1; s->m_low = (a[1] >> 1) & 1; s->m_on = 0; s->m_start = 1;
+        s->m_vol = a[0]; s->m_loop = a[1] & 1; s->m_low = (a[1] >> 1) & 1; s->m_stream = (a[1] >> 2) & 1; s->m_on = 0;
+        if (s->m_stream) { s->m_start = 0; s->m_sact = 1; s->m_hc = 0; s->mf_r = s->mf_w = s->mf_n = 0; s->m_rp = 0; }
+        else { s->m_start = 1; s->m_sact = 0; }
         break;
     case SFX_OP_MUSOFF:
-        s->m_on = 0; s->m_start = 0;
+        s->m_on = 0; s->m_start = 0; s->m_sact = 0;
         break;
     case SFX_OP_MUSVOL:
         s->m_vol = a[0];
@@ -87,10 +91,11 @@ uint16_t sfx_status(const sfx_t *s, int k)
     if (k == SFXS_ACTIVE) {
         uint16_t m = 0;
         for (int i = 0; i < SFX_VOICES; i++) if (s->v[i].on || s->v[i].look) m |= (uint16_t)(1 << i);
-        if (s->m_on || s->m_start) m |= 0x100;
+        if (s->m_on || s->m_start || s->m_sact) m |= 0x100;
         return m;
     }
     if (k == SFXS_COUNT) return s->count;
+    if (k == SFXS_RING) return (uint16_t)(s->m_rp >> 2);
     return k < SFXS_N ? s->st[k] : 0xA55A;
 }
 
@@ -123,6 +128,20 @@ static void music(sfx_t *s, const uint16_t *bank, uint32_t nwords, int32_t *ml, 
 {
     uint32_t base = s->m_low ? 0 : SFX_MUSIC_WORD;
     *ml = *mr = 0;
+    if (s->m_sact && !s->m_on) {                            /* a stream's header: a word of the queue a sample */
+        if (!s->mf_n) return;
+        uint16_t w = s->mf[s->mf_r]; s->mf_r = (uint16_t)((s->mf_r + 1) % SFX_MFIFO); s->mf_n--;
+        if (s->m_hc == 0) s->m_magic = w;
+        else if (s->m_hc == 1) s->m_st = w & SFX_MUSIC_STEREO;
+        else if (s->m_hc == 2) s->m_lenhi = w;
+        else {
+            s->m_len = (uint32_t)s->m_lenhi << 16 | w;
+            if (s->m_magic == SFX_MUSIC_MAGIC && s->m_len) s->m_on = 1; else s->m_sact = 0;
+            s->m_pos = 0; s->m_pred = 0; s->m_idx = 0; s->m_prev = 0; s->m_phase = 0; s->m_predr = 0; s->m_idxr = 0;
+        }
+        s->m_hc++;
+        return;
+    }
     if (s->m_start) {                                       /* PLAY: the header, read at this tick */
         s->m_start = 0;
         if (rd(bank, nwords, base) == SFX_MUSIC_MAGIC) {
@@ -140,21 +159,29 @@ static void music(sfx_t *s, const uint16_t *bank, uint32_t nwords, int32_t *ml, 
         *mr = s->m_st ? s->m_predr : s->m_pred;
         return;
     }
+    if (s->m_stream && !(s->m_pos & (s->m_st ? 1 : 3))) {   /* a stream: the next word from the queue */
+        if (!s->mf_n) {                                     /* none there: the last sample held */
+            *ml = s->m_pred;
+            *mr = s->m_st ? s->m_predr : s->m_pred;
+            return;
+        }
+        s->m_cw = s->mf[s->mf_r]; s->mf_r = (uint16_t)((s->mf_r + 1) % SFX_MFIFO); s->mf_n--;
+    }
     s->m_phase = 1;
     int32_t prev = s->m_pred, prevr = s->m_predr;
     if (s->m_st) {
-        uint16_t wd = rd(bank, nwords, base + 4 + (s->m_pos >> 1));
+        uint16_t wd = s->m_stream ? s->m_cw : rd(bank, nwords, base + 4 + (s->m_pos >> 1));
         int sh = (s->m_pos & 1) ? 0 : 8;
         ima_dec((wd >> (sh + 4)) & 15, &s->m_pred, &s->m_idx);
         ima_dec((wd >> sh) & 15, &s->m_predr, &s->m_idxr);
     } else {
-        uint16_t wd = rd(bank, nwords, base + 4 + (s->m_pos >> 2));
+        uint16_t wd = s->m_stream ? s->m_cw : rd(bank, nwords, base + 4 + (s->m_pos >> 2));
         ima_dec((wd >> (12 - 4 * (s->m_pos & 3))) & 15, &s->m_pred, &s->m_idx);
     }
     s->m_pos++;
     if (s->m_pos >= s->m_len) {
         if (s->m_loop) { s->m_pos = 0; s->m_pred = 0; s->m_idx = 0; s->m_predr = 0; s->m_idxr = 0; }
-        else s->m_on = 0;
+        else { s->m_on = 0; s->m_sact = 0; }
     }
     *ml = (prev + s->m_pred) >> 1;                          /* the even one: halfway from the last sample */
     *mr = s->m_st ? (prevr + s->m_predr) >> 1 : *ml;
@@ -192,6 +219,11 @@ void sfx_tick(sfx_t *s, const uint16_t *bank, uint32_t nwords, int16_t *l, int16
     }
     {
         int32_t ml, mr;
+        if (s->m_sact && !s->ring_busy && s->mf_n < SFX_MFIFO) {       /* the stream: a word of the ring into the queue */
+            s->mf[s->mf_w] = s->ring ? s->ring[s->m_rp] : 0;
+            s->mf_w = (uint16_t)((s->mf_w + 1) % SFX_MFIFO); s->mf_n++;
+            s->m_rp = (s->m_rp + 1) & (SFX_RING_WORDS - 1);
+        }
         music(s, bank, nwords, &ml, &mr);
         accl += (ml * s->m_vol) >> 7;
         accr += (mr * s->m_vol) >> 7;

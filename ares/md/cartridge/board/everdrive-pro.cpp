@@ -627,6 +627,7 @@ struct EverDrivePro : Interface {
   //word k; the sound: the model (doomsfx/doomsfx.c, equal to the core sample for sample in Verilator), 44,100 Hz.
   bool dmOn = false;                        //rbfModel == "doomsfx"
   sfx_t* dm = nullptr;
+  std::vector<uint16_t> dmRing;             //(kit 5) the SRAM chip's words: the music's stream
   std::vector<uint16_t> dmBank;             //the second PSRAM's words (cart 0x800000 on), as the MCU's copies leave them
   Node::Audio::Stream dmStream;
   f64 dmOwed = 0;
@@ -1506,6 +1507,13 @@ struct EverDrivePro : Interface {
   }
   static auto edioBulk(void* ctx, u32 addr, const u8* d, u32 n) -> void {   //the MCU's copy from the SD card into the PSRAM
     auto& self = *(EverDrivePro*)ctx;
+    if((addr >> 23 & 3) == 2) {   //the MCU's 0x1000000: the SRAM chip (512 KB) - doomsfx kit 5's stream ring, not the PSRAM
+      if(!self.dmRing.empty()) for(u32 i : range(n)) {
+        u32 b = (addr + i) & 0x7ffff; uint16_t& w = self.dmRing[b >> 1];
+        if(b & 1) w = (uint16_t)((w & 0xff00) | d[i]); else w = (uint16_t)((w & 0x00ff) | d[i] << 8);
+      }
+      return;
+    }
     for(u32 i : range(n)) {
       u32 b = (addr + i) & 0xffffff; n16& w = self.ram[b >> 1];
       if(b & 1) w.byte(0) = d[i]; else w.byte(1) = d[i];
@@ -1986,6 +1994,8 @@ struct EverDrivePro : Interface {
     dmOn = rbfModel == "doomsfx";
     if(dmOn) {
       if(!dm) dm = new sfx_t;
+      dmRing.assign(0x40000, 0);
+      dm->ring = dmRing.data();
       sfx_reset(dm);
       dmBank.assign(0x400000, 0);
       dmStream = cartridge->node->append<Node::Audio::Stream>("DOOM SFX");
@@ -2143,7 +2153,7 @@ struct EverDrivePro : Interface {
       static int dslog = getenv("DOOMSFX_LOG") ? atoi(getenv("DOOMSFX_LOG")) : 0;
       if(a >= 0x3ffc00 && dslog > 0) { dslog--; print("[doomsfx] ", cpu.active() ? "68000" : m32x.shm.active() ? "SH2 M" : "SH2 S", " read ", hex(a, 6L), " PC ", hex(cpu.active() ? 0u : (u32)(m32x.shm.active() ? m32x.shm.regs.PC : m32x.shs.regs.PC), 8L), "\n"); }
       if(a >= 0x3ffc00 && a < 0x3ffe00) sfx_byte(dm, (u8)((a - 0x3ffc00) >> 1));   //(a command: map_ssf still answers)
-      else if(a >= 0x3ffe00) return (n16)sfx_status(dm, (int)((a >> 1) & 7));
+      else if(a >= 0x3ffe00) return (n16)sfx_status(dm, (int)((a >> 1) & 15));
     }
     if(cells.on) {
       if(huc.pcLow) { spTrap(2, {"the PC Engine's CPU at $", hex(huc.pcAt, 4L), " at a frame's end (the I/O page) after having run above $2000"}); huc.pcLow = 0; }
@@ -2374,6 +2384,7 @@ struct EverDrivePro : Interface {
     if(line && dmOn && dmStream) {   //(doomsfx: the frame's samples, the commands of the frame taken at their reads)
       dmOwed += 44100.0 / (Region::PAL() ? 49.701 : 59.923);
       u32 n = (u32)dmOwed; dmOwed -= n;
+      dm->ring_busy = edio.copying() && (edio.copyAddr >> 23 & 3) == 2;   //(the MCU has the SRAM chip: the core plays from its queue)
       while(n--) { int16_t l, r; sfx_tick(dm, dmBank.data(), (uint32_t)dmBank.size(), &l, &r); dmStream->frame(l / 32768.0, r / 32768.0); }
     }
   }
