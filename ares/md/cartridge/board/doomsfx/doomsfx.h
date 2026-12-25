@@ -14,7 +14,7 @@ extern "C" {
    SFX_CMD (build.sh checks). */
 #define SFX_CMD      0x3FFC00
 #define SFX_STATUS   0x3FFE00
-#define SFX_KIT      0x0003      /* kit 3: the music voice */
+#define SFX_KIT      0x0004      /* kit 3: the music voice; kit 4: it plays stereo files too, and from the bank's place */
 /* status words */
 enum { SFXS_MAGIC = 0, SFXS_KIT, SFXS_ACTIVE, SFXS_CMDS, SFXS_BAD, SFXS_TICKS, SFXS_LASTOP, SFXS_COUNT, SFXS_N };
 #define SFX_MAGIC    0x5346      /* 'SF' */
@@ -27,7 +27,8 @@ enum { SFXS_MAGIC = 0, SFXS_KIT, SFXS_ACTIVE, SFXS_CMDS, SFXS_BAD, SFXS_TICKS, S
 #define SFX_OP_STOP   0xA0  /* | voice */
 #define SFX_OP_ROOM   0xB0  /* size, mix (2 bytes): the reverb's delay and how much of it is heard */
 #define SFX_OP_ALLOFF 0xC0  /* every voice stopped (the reverb's tail dies away by itself) */
-#define SFX_OP_MUSIC  0xD0  /* vol, flags (bit 0: loop) (2 bytes): the music from its start (kit 3) */
+#define SFX_OP_MUSIC  0xD0  /* vol, flags (2 bytes): the music from its start (kit 3).  Flags bit 0: loop; bit 1 (kit 4):
+                               the file is at the chip's start (cart 0x800000, 6 MB at most) - for a game with no bank */
 #define SFX_OP_MUSOFF 0xE0  /* the music stopped */
 #define SFX_OP_MUSVOL 0xF0  /* vol (1 byte): the music's volume, playing on */
 #define SFX_VOICES    6
@@ -47,9 +48,16 @@ enum { SFXS_MAGIC = 0, SFXS_KIT, SFXS_ACTIVE, SFXS_CMDS, SFXS_BAD, SFXS_TICKS, S
    of the chip; at most 4 MB: banks 28-31 are never used). Words, big-endian: 'MU' (0x4D55), 0, the samples' count
    (32 bits); then IMA ADPCM, mono, 22,050 Hz: byte b holds sample 2b in its high nibble, 2b + 1 in its low one; the
    decoder starts at predictor 0, index 0 (and again at each loop). A sample every other output sample, the one between
-   the mean of its two neighbours; out = sample x vol >> 7 into both sides (not the reverb). */
+   the mean of its two neighbours; out = sample x vol >> 7 into both sides (not the reverb).
+   Kit 4 - stereo: word 1 bit 0 set.  The count is then in frames (a left and a right sample); byte b holds frame b: the
+   left sample in its high nibble, the right one in its low nibble; each side its own decoder, both from predictor 0,
+   index 0; the left one into the left output, the right one into the right.  A mono file (word 1 = 0) plays as in
+   kit 3, sample for sample. */
 #define SFX_MUSIC_WORD 0x100000
 #define SFX_MUSIC_MAGIC 0x4D55
+#define SFX_MUSIC_STEREO 0x0001   /* word 1 */
+#define SFX_MUSF_LOOP   0x01     /* MUSIC's flags */
+#define SFX_MUSF_LOW    0x02
 
 typedef struct {
     uint8_t  on, look;           /* look: the bank entry still to read (PLAY) */
@@ -70,6 +78,9 @@ typedef struct {
     uint8_t  m_on, m_loop, m_vol, m_phase, m_start;
     int16_t  m_idx;
     int32_t  m_pred, m_prev;
+    uint8_t  m_st, m_low;        /* kit 4: a stereo file; at the chip's start */
+    int16_t  m_idxr;
+    int32_t  m_predr;
     uint32_t m_pos, m_len;
 } sfx_t;
 

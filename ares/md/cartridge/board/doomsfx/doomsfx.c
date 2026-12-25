@@ -56,7 +56,7 @@ static void run(sfx_t *s)
         for (int i = 0; i < SFX_VOICES; i++) { s->v[i].on = 0; s->v[i].look = 0; }
         break;
     case SFX_OP_MUSIC:
-        s->m_vol = a[0]; s->m_loop = a[1] & 1; s->m_on = 0; s->m_start = 1;
+        s->m_vol = a[0]; s->m_loop = a[1] & 1; s->m_low = (a[1] >> 1) & 1; s->m_on = 0; s->m_start = 1;
         break;
     case SFX_OP_MUSOFF:
         s->m_on = 0; s->m_start = 0;
@@ -103,39 +103,61 @@ static const int16_t ima_step[89] = {7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21
     27086, 29794, 32767};
 static const int8_t ima_idx[8] = {-1, -1, -1, -1, 2, 4, 6, 8};
 
-/* the music's sample for this output sample (doomsfx.h) */
-static int32_t music(sfx_t *s, const uint16_t *bank, uint32_t nwords)
+/* one IMA nibble into a decoder */
+static void ima_dec(int nib, int32_t *pred, int16_t *idx)
 {
-    if (s->m_start) {                                       /* PLAY: the header, read at this tick */
-        s->m_start = 0;
-        if (rd(bank, nwords, SFX_MUSIC_WORD) == SFX_MUSIC_MAGIC) {
-            s->m_len = (uint32_t)rd(bank, nwords, SFX_MUSIC_WORD + 2) << 16 | rd(bank, nwords, SFX_MUSIC_WORD + 3);
-            s->m_on = s->m_len > 0;
-        }
-        s->m_pos = 0; s->m_pred = 0; s->m_idx = 0; s->m_prev = 0; s->m_phase = 0;
-    }
-    if (!s->m_on) return 0;
-    if (s->m_phase) { s->m_phase = 0; return s->m_pred; }     /* the odd output sample: the sample itself */
-    s->m_phase = 1;
-    uint16_t wd = rd(bank, nwords, SFX_MUSIC_WORD + 4 + (s->m_pos >> 2));
-    int nib = (wd >> (12 - 4 * (s->m_pos & 3))) & 15;
-    int32_t st = ima_step[s->m_idx], d = st >> 3;
+    int32_t st = ima_step[*idx], d = st >> 3;
     if (nib & 4) d += st;
     if (nib & 2) d += st >> 1;
     if (nib & 1) d += st >> 2;
-    int32_t prev = s->m_pred;
-    s->m_pred = nib & 8 ? s->m_pred - d : s->m_pred + d;
-    if (s->m_pred > 32767) s->m_pred = 32767;
-    if (s->m_pred < -32768) s->m_pred = -32768;
-    s->m_idx = (int16_t)(s->m_idx + ima_idx[nib & 7]);
-    if (s->m_idx < 0) s->m_idx = 0;
-    if (s->m_idx > 88) s->m_idx = 88;
+    *pred = nib & 8 ? *pred - d : *pred + d;
+    if (*pred > 32767) *pred = 32767;
+    if (*pred < -32768) *pred = -32768;
+    *idx = (int16_t)(*idx + ima_idx[nib & 7]);
+    if (*idx < 0) *idx = 0;
+    if (*idx > 88) *idx = 88;
+}
+
+/* the music's samples for this output sample (doomsfx.h): left and right (a mono file: the same) */
+static void music(sfx_t *s, const uint16_t *bank, uint32_t nwords, int32_t *ml, int32_t *mr)
+{
+    uint32_t base = s->m_low ? 0 : SFX_MUSIC_WORD;
+    *ml = *mr = 0;
+    if (s->m_start) {                                       /* PLAY: the header, read at this tick */
+        s->m_start = 0;
+        if (rd(bank, nwords, base) == SFX_MUSIC_MAGIC) {
+            s->m_st = rd(bank, nwords, base + 1) & SFX_MUSIC_STEREO;
+            s->m_len = (uint32_t)rd(bank, nwords, base + 2) << 16 | rd(bank, nwords, base + 3);
+            s->m_on = s->m_len > 0;
+        }
+        s->m_pos = 0; s->m_pred = 0; s->m_idx = 0; s->m_prev = 0; s->m_phase = 0;
+        s->m_predr = 0; s->m_idxr = 0;
+    }
+    if (!s->m_on) return;
+    if (s->m_phase) {                                       /* the odd output sample: the sample itself */
+        s->m_phase = 0;
+        *ml = s->m_pred;
+        *mr = s->m_st ? s->m_predr : s->m_pred;
+        return;
+    }
+    s->m_phase = 1;
+    int32_t prev = s->m_pred, prevr = s->m_predr;
+    if (s->m_st) {
+        uint16_t wd = rd(bank, nwords, base + 4 + (s->m_pos >> 1));
+        int sh = (s->m_pos & 1) ? 0 : 8;
+        ima_dec((wd >> (sh + 4)) & 15, &s->m_pred, &s->m_idx);
+        ima_dec((wd >> sh) & 15, &s->m_predr, &s->m_idxr);
+    } else {
+        uint16_t wd = rd(bank, nwords, base + 4 + (s->m_pos >> 2));
+        ima_dec((wd >> (12 - 4 * (s->m_pos & 3))) & 15, &s->m_pred, &s->m_idx);
+    }
     s->m_pos++;
     if (s->m_pos >= s->m_len) {
-        if (s->m_loop) { s->m_pos = 0; s->m_pred = 0; s->m_idx = 0; }
+        if (s->m_loop) { s->m_pos = 0; s->m_pred = 0; s->m_idx = 0; s->m_predr = 0; s->m_idxr = 0; }
         else s->m_on = 0;
     }
-    return (prev + s->m_pred) >> 1;                         /* the even one: halfway from the last sample */
+    *ml = (prev + s->m_pred) >> 1;                          /* the even one: halfway from the last sample */
+    *mr = s->m_st ? (prevr + s->m_predr) >> 1 : *ml;
 }
 
 void sfx_tick(sfx_t *s, const uint16_t *bank, uint32_t nwords, int16_t *l, int16_t *r)
@@ -169,9 +191,10 @@ void sfx_tick(sfx_t *s, const uint16_t *bank, uint32_t nwords, int16_t *l, int16
         if ((v->pos >> 16) >= v->len) v->on = 0;
     }
     {
-        int32_t m = music(s, bank, nwords);
-        m = (m * s->m_vol) >> 7;
-        accl += m; accr += m;
+        int32_t ml, mr;
+        music(s, bank, nwords, &ml, &mr);
+        accl += (ml * s->m_vol) >> 7;
+        accr += (mr * s->m_vol) >> 7;
     }
     uint32_t d = 2048u + 56u * s->room, d2 = (d * 3u) >> 2;
     int32_t tl = s->line[(s->w - d) & (SFX_LINE - 1)];
