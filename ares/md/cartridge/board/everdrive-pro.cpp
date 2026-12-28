@@ -106,6 +106,8 @@ struct EverDrivePro : Interface {
   struct RbfKnown { const char* sha256; const char* name; const char* model; };
   static constexpr RbfKnown rbfKnown[] = {
     //DevilutionCD32X FX step 10 (FX_14.md section 7, 22 Dec 2026): the sound core's kit 2 (the interpolation filter)
+    //DevilutionX_32X_SDFX step 12 (FX_30.md, the owner's fit of 27 Dec 2026): step 11 + the lights' core
+    {"19eed24b207b799e46a2013b4c58cbf3d0ee35c312f3e12508e0642663beff64", "DevilutionX_32X_SDFX DVFX39 (renderer + sound core kit 3 + the lights' core; step 12)", "dvfx4"},
     {"3ed9c6df7a8ccb4fc1660cfd9b1d8391e95e1093579e37fcf312a9b0c216fab4", "DevilutionCD32X FX DVFX22 (renderer + sound core kit 3: the music stream; step 11)", "dvfx3"},
     {"a38eafb45c4a21c61de08d46db4ea6cbfc4308a8dbad04abe038dae2b03c53f6", "DevilutionCD32X FX DVFX12c (renderer + sound effects, kit 2)", "dvfx2"},
     //DevilutionCD32X FX step 9 (FX_14.md, the owner's Quartus 25.1 Lite, 21 Dec 2026): the renderer and the sound core
@@ -191,7 +193,7 @@ struct EverDrivePro : Interface {
   };
   static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "ordbg", "orfx", "cartfx-hur", "cartfx-oj", "cartfx-stx",
                                                "cartfx-hur8", "cartfx-oj8", "cartfx-stx8",
-                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx", "dvfx", "dvfx2", "dvfx3"};    //the models this board has (more as cores are added)
+                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx", "dvfx", "dvfx2", "dvfx3", "dvfx4"};    //the models this board has (more as cores are added)
 
   auto identifyRbf() -> void {
     rbfModel = "";
@@ -973,6 +975,17 @@ struct EverDrivePro : Interface {
   bool dsOn = false;                        //rbfModel == "dvfx2" or "dvfx3"
   bool dsKit3 = false;                      //"dvfx3": the core's kit 3 (the music stream; DVFX 22) - "dvfx2" answers as kit 2
   dvsfx_t* ds = nullptr;
+  //"dvfx4": the lights' core (fpga/lt): reads of 0x3DC800 + 2b send the byte b (B0 x0 y0: a new window; B1 x y r off:
+  //a light), 0x3DCA00 + 2k status word k, 0x3DCC00 + 2w the window's word w. The window is the model's (dvfx/dvlt),
+  //made at once: the core's time (up to 5 ms for 32 lights) is not modelled - it never says busy here.
+  bool ltOn = false;
+  struct Lt {
+    int op = 0, got = 0; u8 a[3] = {};
+    int x0 = 0, y0 = 0, n = 0; bool dirty = true;
+    dvlt_light l[DVLT_MAXLIGHTS];
+    uint8_t win[DVLT_W * DVLT_W];
+    u32 cmds = 0, bad = 0; long cells = 0;
+  } lt;
   std::vector<uint16_t> dsBank;             //the second PSRAM's words (cart 0x800000 on), as the MCU's copies leave them
   Node::Audio::Stream dsStream;
   f64 dsOwed = 0;
@@ -1412,10 +1425,12 @@ struct EverDrivePro : Interface {
       for(u32 n : range(0x40000)) cfxSram[n] = (u16)(n * 0x9e37 + 0x5a5a);
       cfxReset();
     }
-    dvOn = rbfModel == "dvfx" || rbfModel == "dvfx2" || rbfModel == "dvfx3";
+    dvOn = rbfModel == "dvfx" || rbfModel == "dvfx2" || rbfModel == "dvfx3" || rbfModel == "dvfx4";
     if(dvOn) dvReset();
-    dsOn = rbfModel == "dvfx2" || rbfModel == "dvfx3";
-    dsKit3 = rbfModel == "dvfx3";
+    dsOn = rbfModel == "dvfx2" || rbfModel == "dvfx3" || rbfModel == "dvfx4";
+    dsKit3 = rbfModel == "dvfx3" || rbfModel == "dvfx4";
+    ltOn = rbfModel == "dvfx4";
+    lt = {};
     if(dsOn) {
       if(!ds) ds = new dvsfx_t;
       dvsfx_reset(ds);
@@ -1685,6 +1700,49 @@ struct EverDrivePro : Interface {
         } else {
           const int k = (int)((a >> 1) & (dsKit3 ? 15 : 7));
           return (n16)(k == 1 && !dsKit3 ? 2 : dvsfx_status(ds, k));
+        }
+      }
+    }
+    if(ltOn) {   //(dvfx4: the lights' core's window, before the renderer's)
+      const u32 a = (u32)(n22)address & ~1u;
+      if(a >= 0x3dc800 && a < 0x3dd000) {
+        if(a < 0x3dca00) {
+          const u8 b = (u8)((a - 0x3dc800) >> 1);
+          if(lt.op == 0) {
+            lt.got = 0;
+            if(b == 0xb0) lt.op = 1; else if(b == 0xb1) lt.op = 2; else lt.bad++;
+          } else if(lt.op == 1) {
+            if(lt.got == 0) { lt.a[0] = b; lt.got = 1; }
+            else { lt.x0 = (s8)lt.a[0]; lt.y0 = (s8)b; lt.n = 0; lt.dirty = true; lt.op = 0; lt.cmds++; lt.cells = 0; }
+          } else {
+            if(lt.got < 3) lt.a[lt.got++] = b;
+            else {
+              if(lt.n >= DVLT_MAXLIGHTS) lt.bad++;
+              else {
+                auto& q = lt.l[lt.n++];
+                q.x = (s8)lt.a[0]; q.y = (s8)lt.a[1]; q.r = lt.a[2] & 15;
+                q.xoff = (s8)((b & 15) << 4) >> 4; q.yoff = (s8)(b & 0xf0) >> 4;
+                lt.dirty = true;
+              }
+              lt.op = 0; lt.cmds++;
+            }
+          }
+          //(a command read answers as any read of the area does: falls through)
+        } else {
+          if(lt.dirty) { lt.cells = dvlt_window(lt.x0, lt.y0, lt.l, lt.n, lt.win); lt.dirty = false; }
+          if(a < 0x3dcc00) {
+            switch((a >> 1) & 7) {
+            case 0: return (n16)0x4c54;
+            case 1: return (n16)1;
+            case 2: return (n16)(lt.n << 6 | lt.n);
+            case 3: return (n16)lt.cmds;
+            case 4: return (n16)lt.bad;
+            case 5: return (n16)lt.cells;
+            default: return (n16)0xa55a;
+            }
+          }
+          const u32 w = (a >> 1) & 255;
+          return (n16)(lt.win[4 * w] << 12 | lt.win[4 * w + 1] << 8 | lt.win[4 * w + 2] << 4 | lt.win[4 * w + 3]);
         }
       }
     }
