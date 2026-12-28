@@ -100,7 +100,7 @@ struct EdioModel {
         if(file) { fclose(file); file = nullptr; }
         if(!sdRoot.empty()) {
           const std::string h = host(s);
-          if(mode & 0x02) file = fopen(h.c_str(), (mode & (0x08 | 0x04)) ? "w+b" : (mode & 0x10) ? "a+b" : "r+b");
+          if(mode & 0x02) file = fopen(h.c_str(), (mode & (0x08 | 0x04)) ? "w+b" : "r+b");   //(FA_OPEN_ALWAYS: the file as it is, written from its start - not appended to)
           else file = fopen(h.c_str(), "rb");
           if(!file && (mode & 0x02) && (mode & 0x10)) file = fopen(h.c_str(), "w+b");
           if(file && (mode & 0x30) == 0x10) fseek(file, 0, SEEK_SET);
