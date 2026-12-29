@@ -258,21 +258,24 @@ renderer, the sound core (`dvsfx`: effects, speech, the music's stream), the lig
   (`fpga/lt/sim`, 400 single lights: clocks = 16.21 x cells - 256; a light of radius 10 is ~9,550 clocks, 0.19 ms).
   The row now reads `LT1/153` to `LT1/1113` in the dungeon here. `DVLT_BUSY=0`: as before.
 - *The console's speed against `ARES_32X_TIMING=everdrive`*, from the game's timing row (ms a game tick: T all, L
-  the game's logic, D the drawing's commands, W waiting for the renderer). Console, kit 41's video: town `T50 L9 D14
-  W27`; dungeon, in play `T51-54 L20-22 D25-28 W4-6`. Here, kit 56: town `T50 L2 D16-17 W31`; Hellfire's level 1 in
-  play `T52-53 L22-23 D23-26 W5-6`; Diablo's level 1 with its monsters asleep `L8 D20-21 W21`. Other scenes and
-  another kit, so this is a range and no fit: the dungeon in play agrees, the town's L does not (2 here, 9 there).
-  Tried against it: the cart's read cost x2 and x3, a cached line from the cart x3, frame buffer reads x3 and writes
-  x12, SDRAM reads x2.5, an SDRAM line x3 - none moves L by more than 3 ms, and the cart's read cost x2 takes D from
-  16 to 43, which the console does not show. **The `everdrive` figures are unchanged.**
-- *A level's load.* Console, panel off to panel on: Diablo town -> level 1 5.4 s (the loading picture up 3.2 s);
-  Hellfire town -> the Nest's level 17 10.2 s (8.0 s), town -> the Crypt's level 24 9.9 s (7.7 s). Here the game's own
-  count of a load (`LD`, tenths of a second, the fades not in it): Diablo's level 1 2.9 s, Hellfire's level 1 3.3 s,
-  level 17 13.0 s, level 20 6.7 s - and the SD card's copies are 0.1-0.3 s of each (`P`, `S`, `F`, `K` on the same
-  row): the time is the SH2 making the level (the Nest's generator 10.1 s of level 17's). Kit 56's row shows the
-  same split on the console.
+  the game's logic, D the drawing's commands, W waiting for the renderer). **Kit 56 on the owner's console (his videos
+  of 29 Dec 2026) against kit 56 here:** town, console `T50 L1-2 D15-17 W30-34` - here `T50 L2 D16-17 W31`; a dungeon
+  level in play, console (Diablo's level 12) `T50 L7-10 D20-30 W9-22`, lights' core `LT1/152-210` - here (Diablo's
+  levels 4 and 5, Hellfire's 1) `L8-11 D20-31 W10-22`, `LT1/153-190`; with panels open the console drops to F17
+  (`T57`). The town agrees to the millisecond; the dungeon is the same range on other levels. (Kit 41's video had
+  `L9` in the town and `L20-22` in the dungeon: that was kit 41, not the console - kit 56 does not show it.)
+  Costs tried here before those videos came (the cart's read x2 and x3, a cached line from the cart x3, frame buffer
+  reads x3 and writes x12, SDRAM reads x2.5, an SDRAM line x3): none is needed. **The `everdrive` figures are
+  unchanged.**
+- *A level's load*, the game's own count on the timing row (`LD`, tenths of a second, the fades not in it; then the
+  SD card's copies: `P` the level's pack, `S` sounds, `F` far monsters, `K` the hero's look). Console, kit 56: the
+  town `LD20 P1 S2 F0 K0` (Hellfire and Diablo), Diablo's level 12 `LD43 P2 S0 F0 K0`. Here: the town `LD19-20 P1
+  S2`, Diablo's level 1 2.9 s, level 4 5.3 s, level 5 7.8 s, Hellfire's level 17 13.0 s (its generator 10.1 s),
+  level 20 6.7 s, the card's copies 0.1-0.3 s of each. The town's load agrees; a dungeon's load is the SH2 making
+  the level on both. Older videos, panel off to panel on, the fades in it: Diablo town -> level 1 5.4 s, Hellfire
+  town -> level 17 10.2 s, town -> level 24 9.9 s.
 - *Not modelled:* the MCU's TIMER (a step a read); the renderer's time a picture beyond `DVFX_FRAME_US`; the sound
-  core's and the store's own busy times; whatever makes the console's town logic slower than here.
+  core's and the store's own busy times.
 A green run here is never a console pass.
 
 **Tomba CD32X's engine, `tomba` (21 Nov 2026; on the branch `tomba-engine`).** A PS1 drawing machine beside krikzz's
