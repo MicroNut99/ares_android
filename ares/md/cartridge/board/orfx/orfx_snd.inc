@@ -37,5 +37,5 @@ uint16_t orfx_snd_status(const orfx_snd_t* s)
 {
     unsigned on = 0;
     for (int v = 0; v < ORFX_SND_VOICES; v++) if (s->left[v]) on |= 1u << v;
-    return (uint16_t)(0xA000 | on << 8 | s->n_cmd);
+    return (uint16_t)(0xB000 | on << 8 | s->n_cmd);
 }

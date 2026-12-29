@@ -197,7 +197,7 @@ struct OrFx {
       case 16: v = t.kit >= 13 ? f->sum_q >> 16 : 0; break;      //(kit 13: SUM - the sum, which, how many so far)
       case 17: v = t.kit >= 13 ? (u16)f->sum_q : 0; break;
       case 18: v = t.kit >= 13 ? (u16)(f->sum_k << 11 | f->n_sum) : 0; break;
-      case 19: v = t.kit >= 15 ? orfx_snd_status(&snd) : 0; break;   //(kit 15)
+      case 19: v = t.kit >= 16 ? orfx_snd_status(&snd) : t.kit == 15 ? orfx_snd_status(&snd) ^ 0x1000 : 0; break;   //(kit 15: 0xA; the console's kit 15 played the effects from wrong addresses, not modelled)
       case 0: v = 0x4f52; break;
       case 1: v = 0x4658; break;
       case 2: v = (busy(us) ? 1 : 0) | 4 | (t.kit >= 11 ? 8 : 0) | (t.kit >= 12 ? 0x20 : 0) | (t.kit >= 13 ? 0x40 : 0) | (t.kit >= 14 ? 0x80 : 0) | (t.kit >= 15 ? 0x800 : 0) | shown() << 4 | (f->bad ? 0x200 : 0) | (f->gap ? 0x400 : 0); break;   //(bit 3: run-length pictures; bit 5: kit 12 - the picture's sum; bit 6: kit 13 - SUM)

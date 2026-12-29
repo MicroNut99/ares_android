@@ -1,4 +1,4 @@
-/* orfx_snd.h - kit 15: OutRun's FM effects (the start signals, the checkpoint chime, the beeps, the coin) from the FPGA.
+/* orfx_snd.h - kit 16 (kit 15 built wrong): OutRun's FM effects (the start signals, the checkpoint chime, the beeps, the coin) from the FPGA.
  *
  * The arcade plays them on its YM2151; the Sega CD's PCM chip did here, so without a Sega CD they were missing. The core
  * plays them from the second PSRAM through the cart's sound (krikzz's DAC, 44,100 Hz, 16-bit stereo), added to MD+'s music.
@@ -7,7 +7,8 @@
  * effect - its first frame's place in the PSRAM (a byte address, high word, low word; a multiple of 4), its frames (high,
  * low) - effect n at 0x950000 + 8n, n = 1-6; then the frames: left, right, 16-bit signed big-endian.
  * A command is one console read of 0x3D3A00 + 2c: c bits 2-0 the effect (0 nothing, 7 all stop), bits 7-3 the volume
- * (16 = as it is, 31 = nearly twice). Four voices, taken in turn. Status word 19 (0x3D3026): 0xA in bits 15-12, the voices
+ * (16 = as it is, 31 = nearly twice). Four voices, taken in turn. Status word 19 (0x3D3026): 0xB in bits 15-12
+ * (0xA: kit 15, whose sounds are wrong), the voices
  * playing in 11-8, the commands taken in 7-0; status word 2's bit 11: kit 15.
  *
  * This is the definition: rtl/orfx_snd.sv gives the same samples (sim/). MIT licence. */

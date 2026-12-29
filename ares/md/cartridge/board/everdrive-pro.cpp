@@ -573,7 +573,7 @@ struct EverDrivePro : Interface {
     //Lite on the owner's PC, 7 Nov 2026 (a rebuild of other sources needs its "jfgeo" sidecar)
     {"aeaddfec1c2dfa70d7ea523450d6f796c0142cecabb441a895a6d10d83ba31d0", "Jumping Flash CD32X core (SSF + geometry engine)", "jfgeo"},
   };
-  static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "ordbg", "orfx", "orfx15", "cartfx-hur", "cartfx-oj", "cartfx-stx",
+  static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "ordbg", "orfx", "orfx15", "orfx16", "cartfx-hur", "cartfx-oj", "cartfx-stx",
                                                "cartfx-hur8", "cartfx-oj8", "cartfx-stx8",
                                                "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx", "dvfx", "dvfx2", "dvfx3", "dvfx4", "dvfx5", "doomsfx", "neo68k", "rrfx", "tomba12", "tomba12b", "jfgeo"};    //the models this board has (more as cores are added)
 
@@ -2058,8 +2058,8 @@ struct EverDrivePro : Interface {
     }
     dracx = rbfModel == "dracx";
     rrfx = rbfModel == "rrfx";
-    orfx = rbfModel == "orfx" || rbfModel == "orfx15";
-    if(rbfModel == "orfx15" && !getenv("ARES_ORFX_KIT")) fx.t.kit = 15;
+    orfx = rbfModel == "orfx" || rbfModel == "orfx15" || rbfModel == "orfx16";
+    if((rbfModel == "orfx15" || rbfModel == "orfx16") && !getenv("ARES_ORFX_KIT")) fx.t.kit = rbfModel == "orfx16" ? 16 : 15;
     if(orfx && fx.t.kit >= 15) {   //(kit 15: the FM effects through the cart's sound)
       oxStream = cartridge->node->append<Node::Audio::Stream>("OutRun effects");
       oxStream->setChannels(2);
