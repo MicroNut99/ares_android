@@ -188,7 +188,7 @@ Presentation::Presentation() {
     setAssociatedFile();
     setBackgroundColor({0, 0, 0});
     setAlignment(Alignment::Center);
-    setVisible();
+    if(!program.linkCompanion) setVisible();   //(a game over the network: the other player's console is not seen)
     return;
   }
 
@@ -304,6 +304,7 @@ Presentation::Presentation() {
   //the 32X as the console runs it: its memory and instruction costs as the CD32X timing probe measured them on
   //an NTSC Sega CD + 32X (README-CD32X.md "Console timing"); off: upstream's timing. Takes effect at once.
   realHardwareTimingSetting.setText("Real Sega 32X Hardware Timing").setChecked(settings.megadrive.realHardwareTiming).onToggle([&] {
+    if(netplay.active()) { realHardwareTimingSetting.setChecked(settings.megadrive.realHardwareTiming); return; }
     settings.megadrive.realHardwareTiming = realHardwareTimingSetting.checked();
     #ifdef CORE_MD
     ares::MegaDrive::option("32X Timing", settings.megadrive.realHardwareTiming ? "console" : "off");
@@ -870,6 +871,7 @@ auto Presentation::loadEmulator() -> void {
     pauseEmulation.setChecked(false);
   }
 
+  if(program.linkCompanion) return;   //(showing itself is what it must not do)
   setFocused();
   viewport.setFocused();
 }
@@ -987,6 +989,7 @@ auto Presentation::refreshSystemMenu() -> void {
   MenuItem reset{&systemMenu};
   reset.setText("Reset").setIcon(Icon::Action::Refresh).onActivate([&] {
     Program::Guard guard;
+    if(netplay.active()) return program.showMessage("Not while playing over the network");
     emulator->root->power(true);
     program.showMessage("System reset");
   });

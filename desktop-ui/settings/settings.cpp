@@ -57,6 +57,7 @@ auto Settings::defaultFirmware() -> void {
 }
 
 auto Settings::save() -> void {
+  if(program.linkCompanion) return;   //(the unseen second console's settings are not the user's)
   process(false);
   file::write(filePath, BML::serialize(*this, " "));
 }
@@ -164,6 +165,8 @@ auto Settings::process(bool load) -> void {
   bind(boolean, "MegaDrive/RAMCartWriteProtect", megadrive.ramCartWriteProtect);
   bind(string,  "MegaDrive/RAMCartLauncher", megadrive.ramCartLauncher);
   bind(string,  "MegaDrive/SDCard", megadrive.sdCard);
+  bind(boolean, "MegaDrive/LinkCable", megadrive.linkCable);
+  bind(string,  "MegaDrive/LinkAddress", megadrive.linkAddress);
   bind(boolean, "MegaDrive/RealHardwareTiming", megadrive.realHardwareTiming);
 
   for(u32 index : range(9)) {
@@ -322,7 +325,7 @@ auto SettingsWindow::initialize() -> void {
 
   setDismissable();
   setTitle("Configuration");
-  setSize({700_sx, 425_sy});
+  setSize({820_sx, 560_sy});
   setAlignment({0.0, 1.0});
   setResizable(false);
   

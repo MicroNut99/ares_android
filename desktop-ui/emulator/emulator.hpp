@@ -78,3 +78,21 @@ extern std::shared_ptr<Emulator> emulator;
 auto ramCartDirectory() -> string;
 auto ramCartName(u32 type) -> string;
 auto ramCartLocation(u32 slot, u32 type) -> string;
+#ifdef CORE_MD
+namespace ares::MegaDrive {   //(md/md.hpp)
+  auto option(string name, string value) -> bool;
+  auto linkCableSide() -> u32;
+  auto linkCableConnected() -> bool;
+  auto linkCableSession(string name, u32 console) -> bool;
+  auto linkCableUser() -> u8*;
+  auto linkCableHash() -> u32;
+}
+#else
+namespace ares::MegaDrive {   //(a build without the Mega Drive: no link cable)
+  inline auto linkCableSession(string, u32) -> bool { return false; }
+  inline auto linkCableUser() -> u8* { return nullptr; }
+  inline auto linkCableHash() -> u32 { return 0; }
+}
+#endif
+auto linkCableSide() -> u32;       //0 no link cable, 1 or 2: which console this window is
+auto linkCableControls() -> bool;  //on the link cable with controls set for Controller Port 2: each window its own

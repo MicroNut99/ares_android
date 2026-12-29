@@ -51,6 +51,7 @@ Mega32X::Mega32X() {
 }
 
 auto Mega32X::load() -> LoadResult {
+  ares::MegaDrive::option("Link Cable", settings.megadrive.linkCable);  //(first: which console this window is)
   game = mia::Medium::create("Mega 32X");
   string location = Emulator::load(game, configuration.game);
   if(!location) return noFileSelected;
@@ -95,7 +96,7 @@ auto Mega32X::load() -> LoadResult {
       if(auto fp = game->pak->read("program.rom"); fp && fp->size() >= 0x200
       && !memory::compare(fp->data() + 0x100, "SEGA SSF", 8)) {
         std::vector<u8> rom(fp->data(), fp->data() + fp->size());
-        ramCart = makeRamCartPak(settings.megadrive.ramCartSlot, rom, ramCartFile, configuration.game);
+        ramCart = makeRamCartPak(settings.megadrive.ramCartSlot, rom, ramCartFile, location);
       }
     }
   } else {
@@ -107,17 +108,17 @@ auto Mega32X::load() -> LoadResult {
     //(v1.17) a "SEGA SSF" 32X ROM with no disc goes into the Mega EverDrive PRO when that cart is chosen in
     //Settings > Options, or when a mega-pro.rbf sits beside it - the EverDrive menu loads the file of that name
     //from the ROM's folder (R-Type Leo / Gunforce2 MD+FX, OutRun, Super Hang-On FX: their cores, MD+ with the
-    //.cue beside it). Before, a plain 32X ROM was always a normal cartridge: those games found no core.
+    //.cue beside it; `location`: configuration.game is only the folder). Before, a plain 32X ROM was always a normal cartridge: those games found no core.
     ramCart.reset();
     ramCartFile = {};
     if(auto fp = game->pak->read("program.rom"); fp && fp->size() >= 0x200
     && !memory::compare(fp->data() + 0x100, "SEGA SSF", 8)) {
-      bool rbf = file::exists({Location::path(configuration.game), "mega-pro.rbf"});
+      bool rbf = file::exists({Location::path(location), "mega-pro.rbf"});
       if(rbf || (settings.megadrive.ramCart && settings.megadrive.ramCartType >= 1)) {
         std::vector<u8> rom(fp->data(), fp->data() + fp->size());
         //(a mega-pro.rbf beside it: the PRO, which loads it; otherwise the cart chosen in Options - the PRO or the X7)
         s32 type = !rbf && settings.megadrive.ramCartType == 2 ? 2 : 1;
-        ramCart = makeRamCartPak(settings.megadrive.ramCartSlot, rom, ramCartFile, configuration.game, type);
+        ramCart = makeRamCartPak(settings.megadrive.ramCartSlot, rom, ramCartFile, location, type);
       }
     }
   }

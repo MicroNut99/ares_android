@@ -234,7 +234,8 @@ auto Program::audio(ares::Node::Audio::Stream node) -> void {
 }
 
 auto Program::input(ares::Node::Input::Input node) -> void {
-  if(settings.input.defocus != "Allow") {
+  if(netplay.active()) return netplay.input(node);
+  if(settings.input.defocus != "Allow" && !linkCableControls()) {  //(on the link cable both windows are played at once)
     if(!ruby::video.fullScreen() && !presentation.focused()) {
       //treat the input as not being active
       if(auto button = node->cast<ares::Node::Input::Button>()) button->setValue(0);
@@ -248,5 +249,6 @@ auto Program::input(ares::Node::Input::Input node) -> void {
 }
 
 auto Program::cheat(u32 address) -> maybe<u32> {
+  if(netplay.active()) return nothing;
   return cheatEditor.find(address);
 }

@@ -9,6 +9,7 @@ using namespace hiro;
 #include <nall/gdb/server.hpp>
 #include <mia/mia.hpp>
 
+#include <thread>
 #include <nall/instance.hpp>
 #include <nall/encode/png.hpp>
 #include <nall/encode/wav.hpp>
@@ -24,6 +25,7 @@ namespace ruby {
 #include "input/input.hpp"
 #include "emulator/emulator.hpp"
 #include "game-browser/game-browser.hpp"
+#include "program/netplay.hpp"
 #include "program/program.hpp"
 #include "presentation/presentation.hpp"
 #include "settings/settings.hpp"

@@ -55,6 +55,7 @@ MegaDrive::MegaDrive() {
 }
 
 auto MegaDrive::load() -> LoadResult {
+  ares::MegaDrive::option("Link Cable", settings.megadrive.linkCable);  //(first: which console this window is)
   game = mia::Medium::create("Mega Drive");
   string location = Emulator::load(game, configuration.game);
   if(!location) return noFileSelected;

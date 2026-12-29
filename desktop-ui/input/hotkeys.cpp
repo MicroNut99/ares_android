@@ -135,7 +135,7 @@ auto InputManager::createHotkeys() -> void {
 
   hotkeys.push_back(InputHotkey("Reset System").onPress([&] {
     Program::Guard guard;
-    if(!emulator) return;
+    if(!emulator || netplay.active()) return;
     emulator->root->power(true);
   }));
 

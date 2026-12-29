@@ -29,6 +29,7 @@ struct Controller {
   virtual auto writeData(n8 data) -> void {}
 };
 
+#include "link-cable.hpp"
 #include "port.hpp"
 #include "control-pad/control-pad.hpp"
 #include "fighting-pad/fighting-pad.hpp"

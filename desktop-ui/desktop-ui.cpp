@@ -97,6 +97,11 @@ auto nall::main(Arguments arguments) -> void {
     program.noFilePrompt = true;
   }
 
+  bool linkHost = arguments.take("--link-host");
+  string linkJoin; arguments.take("--link-join", linkJoin);
+  program.location = arguments.programLocation();
+  arguments.take("--link-companion", program.linkCompanion);   //(program/netplay.hpp; not for users)
+
   settings.filePath = locate("settings.bml");
   if(string settingsFile; arguments.take("--settings-file", settingsFile)) {
     settings.filePath = settingsFile;
@@ -152,6 +157,12 @@ auto nall::main(Arguments arguments) -> void {
 
   if(program.noFilePrompt) settings.general.noFilePrompt = true;
 
+  if(program.linkCompanion) {
+    settings.video.driver = settings.audio.driver = settings.input.driver = "None";
+    auto part = nall::split(program.linkCompanion, ",");
+    if(part.size() != 2 || !netplay.companion(part[0], part[1].natural())) return;
+  }
+
   if(arguments.take("--help")) {
     print("\n Usage: ares [OPTIONS]... game(s)\n\n");
     print("Options:\n");
@@ -170,6 +181,8 @@ auto nall::main(Arguments arguments) -> void {
     print("  --no-file-prompt      Do not prompt to load (optional) additional roms (eg: 64DD)\n");
     print("  --settings-file path  Specify a settings file override (settings.bml)\n");
     print("  --save-state slot     Specify a save state slot to load (1-9)\n");
+    print("  --link-host           Mega Drive, 32X: host a game over the network's link cable\n");
+    print("  --link-join address   Mega Drive, 32X: join the host at this address\n");
     print("\n");
     print("Available Systems:\n");
     print("  ");
@@ -245,6 +258,8 @@ auto nall::main(Arguments arguments) -> void {
   }
 
   program.create();
+  if(linkHost) netplay.host();
+  if(linkJoin) netplay.join(linkJoin);
   Application::onMain(std::bind_front(&Program::main, &program));
   Application::run();
 

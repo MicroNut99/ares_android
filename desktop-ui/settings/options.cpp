@@ -160,6 +160,31 @@ auto OptionSettings::construct() -> void {
   megaDriveRamCartLayout.setAlignment(1).setPadding(12_sx, 0);
     megaDriveRamCartHint.setText("16 MB RAM cart for CD32X discs: the paged 16MB-PCB-CD32X, a Mega EverDrive PRO or X7 (the X7: unproven past its mapper). Carts 1-9 are files in Systems. Applies at next load").setFont(Font().setSize(7.0)).setForegroundColor(SystemColor::Sublabel);
 
+  //the link cable: two ares windows, two consoles (ares/md/controller/link-cable.hpp)
+  megaDriveLinkOption.setText("Link cable (two ares windows)").setChecked(settings.megadrive.linkCable).onToggle([&] {
+    settings.megadrive.linkCable = megaDriveLinkOption.checked();
+    #ifdef CORE_MD
+    ares::MegaDrive::option("Link Cable", settings.megadrive.linkCable);
+    #endif
+  });
+  megaDriveLinkLayout.setAlignment(1).setPadding(12_sx, 0);
+    megaDriveLinkHint.setText("Tick it in both, then load the game in both. First window: Controller Port 1's controls; second: Port 2's").setFont(Font().setSize(7.0)).setForegroundColor(SystemColor::Sublabel);
+
+  //the link cable to another computer (program/netplay.hpp)
+  megaDriveNetLabel.setText("Link cable over the network");
+  megaDriveNetHost.setText("Host").onActivate([&] { netplay.host(); refreshNet(); });
+  megaDriveNetJoin.setText("Join").onActivate([&] {
+    settings.megadrive.linkAddress = megaDriveNetAddress.text().strip();
+    netplay.join(settings.megadrive.linkAddress);
+    refreshNet();
+  });
+  megaDriveNetAddress.setText(settings.megadrive.linkAddress).setToolTip("The host's address, as its ares shows it");
+  megaDriveNetStop.setText("Stop").onActivate([&] { netplay.stop(); refreshNet(); });
+  megaDriveNetLayout.setAlignment(1).setPadding(12_sx, 0);
+  megaDriveNetStatusLayout.setAlignment(1).setPadding(12_sx, 0);
+  megaDriveNetStatus.setFont(Font().setSize(7.0)).setForegroundColor(SystemColor::Sublabel);
+  refreshNet();
+
   //the cartridge boot: a launcher ROM (EDCD.32X) in the EverDrive, booted before the disc, as the console does it
   megaDriveLauncherLabel.setText("EverDrive launcher");
   megaDriveLauncherPath.setEditable(false).setText(settings.megadrive.ramCartLauncher);
@@ -214,6 +239,17 @@ auto OptionSettings::construct() -> void {
   megaDriveSdLayout.setAlignment(1).setPadding(12_sx, 0);
   megaDriveSdHintLayout.setAlignment(1).setPadding(12_sx, 0);
     megaDriveSdHint.setText("The cart's SD card for games that read their data from it: the PRO's MCU (a folder) or the X7's SPI (an image, or a folder as a FAT32 volume; its writes kept for the session). Empty: no card. Applies at next load").setFont(Font().setSize(7.0)).setForegroundColor(SystemColor::Sublabel);
+}
+
+auto OptionSettings::refreshNet() -> void {
+  bool off = netplay.state == Netplay::State::Off;
+  megaDriveNetHost.setEnabled(off);
+  megaDriveNetJoin.setEnabled(off);
+  megaDriveNetAddress.setEnabled(off);
+  megaDriveNetStop.setEnabled(!off);
+  string text = netplay.statusText();
+  if(!text) text = "Two computers: load the same game on both. One presses Host, the other types the host's address and presses Join (UDP port 32320)";
+  if(text != megaDriveNetStatus.text()) megaDriveNetStatus.setText(text);
 }
 
 //cart names, marked when the cart's file exists, and the chosen cart selected

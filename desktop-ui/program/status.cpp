@@ -1,4 +1,6 @@
 auto Program::updateMessage() -> void {
+  static u64 netShown = 0;
+  if(settingsWindowConstructed && chrono::millisecond() - netShown > 500) { netShown = chrono::millisecond(); optionSettings.refreshNet(); }
   // This function is called every iteration of the GUI run loop. Acquiring the emulator mutex would incur a severe
   // responsiveness penalty, so use a dedicated mutex for message passing.
   lock_guard<recursive_mutex> messageLock(_messageMutex);
@@ -11,6 +13,12 @@ auto Program::updateMessage() -> void {
     presentation.statusLeft.setText(message.text);
   } else if(settings.debugServer.enabled) {
     presentation.statusLeft.setText(nall::GDB::server.getStatusText(settings.debugServer.port, settings.debugServer.useIPv4));
+  #ifdef CORE_MD
+  } else if(netplay.active()) {
+    presentation.statusLeft.setText(netplay.statusText());
+  } else if(auto side = linkCableSide()) {
+    presentation.statusLeft.setText({"Link cable: console ", side, ares::MegaDrive::linkCableConnected() ? ", connected" : ", waiting for the other window"});
+  #endif
   } else if(configuration) {
     presentation.statusLeft.setText(configuration);
   } else {
@@ -32,7 +40,7 @@ auto Program::updateMessage() -> void {
   }
 
   
-  bool defocused = settings.input.defocus == "Pause" && !ruby::video.fullScreen() && !presentation.focused();
+  bool defocused = settings.input.defocus == "Pause" && !linkCableSide() && !ruby::video.fullScreen() && !presentation.focused();
   if(emulator && defocused) message.text = "Paused";
 }
 

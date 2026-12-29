@@ -114,6 +114,8 @@ auto Program::load(string location) -> bool {
     }
   }
 
+  if(linkCompanion) netplay.companionStart();
+
   paletteUpdate();
   runAheadUpdate();
   presentation.loadEmulator();
@@ -171,6 +173,7 @@ auto Program::load(string location) -> bool {
 auto Program::unload() -> void {
   Program::Guard guard;
   if(!emulator) return;
+  netplay.unloading();
 
   nall::GDB::server.close();
   nall::GDB::server.reset();
