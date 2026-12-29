@@ -270,7 +270,7 @@ auto Netplay::statusText() -> string {
     #endif
     return {"Hosting \"", gameName, "\". This computer: ", list ? list : string{"no address"}, ". Waiting for the other player ..."};
   }
-  case State::Joining: return now - started < 10'000 ? "Looking for the host ..." : "No answer from the host yet: is the address right, is it hosting, does its firewall or router let ares (UDP port 32320) through?";
+  case State::Joining: return now - started < 10'000 ? "Looking for the host ..." : "No answer yet. Check the address, and that the host's firewall or router lets ares (UDP port 32320) through";
   case State::Running:
     if(drifted) return "The two computers' games have drifted apart: end it and start again";
     if(now - lastHeard > 1500) return {"Console ", console, ": waiting for the other computer (", (now - lastHeard) / 1000, " s)"};

@@ -58,8 +58,10 @@
 #include <stdlib.h>
 #include <stdarg.h>
 #include "orfx.h"
+#include "orfx_snd.h"
 extern "C" {
 #include "orfx_model.inc"
+#include "orfx_snd.inc"
 }
 
 struct OrFxTraps {
@@ -134,7 +136,8 @@ struct OrFx {
   bool hung = false;
   OrFxTraps& t = OrFxTraps::self();
 
-  auto reset(bool) -> void { on = false; keyStep = 0; }
+  orfx_snd_t snd = {};                   //kit 15: the FM effects (the board makes their frames, vblank())
+  auto reset(bool) -> void { on = false; keyStep = 0; orfx_snd_reset(&snd); }
   auto busy(u64 us) const -> bool { return hung || us < busyUntil; }
   auto shown() const -> u32 { return f ? f->shown & 1 : 0; }
 
@@ -142,7 +145,7 @@ struct OrFx {
   template<typename RamRead> auto read(u32 local, u16& v, u64 us, RamRead ramRead) -> bool {
     static const u32 key[3] = {0x0f, 0x58, 0xe1};
     if(local >= ORFX_KEY0 && local < ORFX_KEY0 + 0x200) {
-      if(local == ORFX_KEY0 + 2 * key[keyStep]) { if(++keyStep == 3) { on = true; keyStep = 0; start(); } }
+      if(local == ORFX_KEY0 + 2 * key[keyStep]) { if(++keyStep == 3) { on = true; keyStep = 0; start(); orfx_snd_reset(&snd); } }
       else keyStep = local == ORFX_KEY0 + 2 * key[0] ? 1 : 0;
       if(!on) return false;
     }
@@ -155,6 +158,12 @@ struct OrFx {
     if(local >= ORFX_SYNC && local < ORFX_SYNC + 0x200) {
       if(busy(us)) t.trap(OrFxTraps::WORD_WHILE_BUSY, f->frames, us, "SYNC %.1f ms before the core is idle", (busyUntil - us) / 1000.0);
       orfx_sync(f); v = 0; return true;
+    }
+    if(t.kit >= 15 && local >= ORFX_SND_CMD && local < ORFX_SND_CMD + 0x200) {   //(kit 15: an effect)
+      static auto word = [](void* c, u32 at) -> u16 { return (*(RamRead*)c)(0x800000 + at); };
+      orfx_snd_cmd(&snd, (local - ORFX_SND_CMD) >> 1, word, &ramRead);
+      if(getenv("ARES_ORFX_SND_LOG")) fprintf(stderr, "[orfx] effect %u, volume %u, t=%.3f s\n", (local - ORFX_SND_CMD) >> 1 & 7, (local - ORFX_SND_CMD) >> 4, us / 1e6);
+      v = 0; return true;
     }
     if(local < ORFX_PIC_BASE) {
       if(local < ORFX_CMD_BASE + 0x40000) command(local, us, ramRead);
@@ -188,9 +197,10 @@ struct OrFx {
       case 16: v = t.kit >= 13 ? f->sum_q >> 16 : 0; break;      //(kit 13: SUM - the sum, which, how many so far)
       case 17: v = t.kit >= 13 ? (u16)f->sum_q : 0; break;
       case 18: v = t.kit >= 13 ? (u16)(f->sum_k << 11 | f->n_sum) : 0; break;
+      case 19: v = t.kit >= 15 ? orfx_snd_status(&snd) : 0; break;   //(kit 15)
       case 0: v = 0x4f52; break;
       case 1: v = 0x4658; break;
-      case 2: v = (busy(us) ? 1 : 0) | 4 | (t.kit >= 11 ? 8 : 0) | (t.kit >= 12 ? 0x20 : 0) | (t.kit >= 13 ? 0x40 : 0) | (t.kit >= 14 ? 0x80 : 0) | shown() << 4 | (f->bad ? 0x200 : 0) | (f->gap ? 0x400 : 0); break;   //(bit 3: run-length pictures; bit 5: kit 12 - the picture's sum; bit 6: kit 13 - SUM)
+      case 2: v = (busy(us) ? 1 : 0) | 4 | (t.kit >= 11 ? 8 : 0) | (t.kit >= 12 ? 0x20 : 0) | (t.kit >= 13 ? 0x40 : 0) | (t.kit >= 14 ? 0x80 : 0) | (t.kit >= 15 ? 0x800 : 0) | shown() << 4 | (f->bad ? 0x200 : 0) | (f->gap ? 0x400 : 0); break;   //(bit 3: run-length pictures; bit 5: kit 12 - the picture's sum; bit 6: kit 13 - SUM)
       case 3: v = f->frames; break;
       case 4: v = lastTime20; break;
       case 5: v = f->slots[shown()]; break;

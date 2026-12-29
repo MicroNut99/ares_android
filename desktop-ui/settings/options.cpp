@@ -168,7 +168,7 @@ auto OptionSettings::construct() -> void {
     #endif
   });
   megaDriveLinkLayout.setAlignment(1).setPadding(12_sx, 0);
-    megaDriveLinkHint.setText("Joins controller port 2 of two ares windows. Tick it in both, then load the game in both. The first window is console 1 (Controller Port 1's controls), the second console 2 (Controller Port 2's controls)").setFont(Font().setSize(7.0)).setForegroundColor(SystemColor::Sublabel);
+    megaDriveLinkHint.setText("Tick it in both, then load the game in both. First window: Controller Port 1's controls; second: Port 2's").setFont(Font().setSize(7.0)).setForegroundColor(SystemColor::Sublabel);
 
   //the link cable to another computer (program/netplay.hpp)
   megaDriveNetLabel.setText("Link cable over the network");
@@ -248,7 +248,7 @@ auto OptionSettings::refreshNet() -> void {
   megaDriveNetAddress.setEnabled(off);
   megaDriveNetStop.setEnabled(!off);
   string text = netplay.statusText();
-  if(!text) text = "Two computers: load the same game on both, one player presses Host, the other types the host's address and presses Join. Mega Drive and 32X cartridges; UDP port 32320";
+  if(!text) text = "Two computers: load the same game on both. One presses Host, the other types the host's address and presses Join (UDP port 32320)";
   if(text != megaDriveNetStatus.text()) megaDriveNetStatus.setText(text);
 }
 

@@ -572,7 +572,7 @@ struct EverDrivePro : Interface {
     //Lite on the owner's PC, 7 Nov 2026 (a rebuild of other sources needs its "jfgeo" sidecar)
     {"aeaddfec1c2dfa70d7ea523450d6f796c0142cecabb441a895a6d10d83ba31d0", "Jumping Flash CD32X core (SSF + geometry engine)", "jfgeo"},
   };
-  static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "ordbg", "orfx", "cartfx-hur", "cartfx-oj", "cartfx-stx",
+  static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "ordbg", "orfx", "orfx15", "cartfx-hur", "cartfx-oj", "cartfx-stx",
                                                "cartfx-hur8", "cartfx-oj8", "cartfx-stx8",
                                                "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx", "dvfx", "dvfx2", "dvfx3", "dvfx4", "dvfx5", "doomsfx", "neo68k", "rrfx", "tomba12", "tomba12b", "jfgeo"};    //the models this board has (more as cores are added)
 
@@ -1435,6 +1435,8 @@ struct EverDrivePro : Interface {
     bool timed = !getenv("DVLT_BUSY") || atoi(getenv("DVLT_BUSY"));
   } lt;
   std::vector<uint16_t> dsBank;             //the second PSRAM's words (cart 0x800000 on), as the MCU's copies leave them
+  Node::Audio::Stream oxStream;             //orfx kit 15
+  f64 oxOwed = 0;
   Node::Audio::Stream dsStream;
   f64 dsOwed = 0;
   struct Dv {
@@ -2055,7 +2057,13 @@ struct EverDrivePro : Interface {
     }
     dracx = rbfModel == "dracx";
     rrfx = rbfModel == "rrfx";
-    orfx = rbfModel == "orfx";
+    orfx = rbfModel == "orfx" || rbfModel == "orfx15";
+    if(rbfModel == "orfx15" && !getenv("ARES_ORFX_KIT")) fx.t.kit = 15;
+    if(orfx && fx.t.kit >= 15) {   //(kit 15: the FM effects through the cart's sound)
+      oxStream = cartridge->node->append<Node::Audio::Stream>("OutRun effects");
+      oxStream->setChannels(2);
+      oxStream->setFrequency(44100);
+    }
     ordbg = rbfModel == "ordbg" || orfx;
     gotx = rbfModel == "gotx";
     sapx = rbfModel == "sapx";
@@ -2524,6 +2532,12 @@ struct EverDrivePro : Interface {
   auto vblank(bool line) -> void override {
     if(line) mdp.frame(Region::PAL() ? 49.701 : 59.923);
     if(line) mfFrames++;
+    if(line && oxStream) {   //(orfx kit 15)
+      oxOwed += 44100.0 / (Region::PAL() ? 49.701 : 59.923);
+      u32 n = (u32)oxOwed; oxOwed -= n;
+      auto word = [](void* c, uint32_t at) -> uint16_t { return (uint16_t)((EverDrivePro*)c)->ram[(0x800000 + at) >> 1]; };
+      while(n--) { int16_t l, r; orfx_snd_tick(&fx.snd, word, this, &l, &r); oxStream->frame(l / 32768.0, r / 32768.0); }
+    }
     if(line && dsOn && dsStream) {   //(dvfx2: the frame's samples, the commands of the frame taken at their reads)
       dsOwed += 44100.0 / (Region::PAL() ? 49.701 : 59.923);
       u32 n = (u32)dsOwed; dsOwed -= n;
@@ -2544,6 +2558,7 @@ struct EverDrivePro : Interface {
   auto unload() -> void override {
     if(m92fx) mf.report();
     mdp.unload(cartridge->node);
+    if(oxStream) { cartridge->node->remove(oxStream); oxStream.reset(); }
     if(dsStream) { cartridge->node->remove(dsStream); dsStream.reset(); }
     if(dmStream) { cartridge->node->remove(dmStream); dmStream.reset(); }
   }

@@ -80,8 +80,9 @@ states, rewind, run-ahead, reset or cheats meanwhile. If a player leaves or the 
 on alone, as with the cable pulled. Command line: `--link-host`, `--link-join <address>`.
 
 Tested 29 Dec 2026 with OutRun CD32X V40: a linked race between two ares on one Linux computer over a line made bad on
-purpose (40-60 ms, 5 % lost), the four consoles' memories equal through all 3,776 frames. Not run yet between two real
-computers. For tests: `ARES_NET_TEST=<delay ms>,<jitter ms>,<loss %>`, `ARES_NET_LOG=1`,
+purpose (40-60 ms, 5 % lost), the four consoles' memories equal through all 3,776 frames. Host, Join and Stop from the Options page, a player who
+leaves, a dead line (10 seconds) and a different game (refused) tried the same way. Not run yet between two real
+computers, nor on Windows. For tests: `ARES_NET_TEST=<delay ms>,<jitter ms>,<loss %>`, `ARES_NET_LOG=1`,
 `ARES_NET_PRESS=<frame>:<buttons, hex>,...`.
 
 ## Mega EverDrive PRO (16 MB)
