@@ -517,6 +517,7 @@ struct EverDrivePro : Interface {
     //OutRun CD32X (MicroNut99/cannonballcd32x fpga/orfx), built by the owner with Quartus: kit 13 (13 Nov 2026), kit 14 (22 Nov)
     {"16b06e0ec7cb77d7543f09cca1b7fe3945ab8ccec76a882f95a8a66df68be199", "OutRun CD32X's renderer, kit 13", "orfx"},
     {"e2a3494875fe1c34a8486be0937490359874d7a9de461d89b7fc2864a53c884c", "OutRun CD32X's renderer, kit 14 (the picture read ahead)", "orfx"},
+    {"2edcd1a6106069c054677e13a6fe09b7634d2f7691c1fab287646f44fc910065", "OutRun CD32X's renderer, kit 16 (the FM effects)", "orfx16"},   //(29 Dec 2026)
     {"760b6699aca0bf108d261ecef5738e02ec3c70851b0190347eca6a5c7962e77e", "OutRun CD32X's renderer, kit 15 (the FM effects)", "orfx15"},   //(29 Dec 2026)
     {"b9f96f1fc02b761bdadbd1c05491165232ab1f3121c7abfbe41f35e680488e4b", "Gate of Thunder CD32X's cart core, step 21 (md5 dd3dc335...)", "gotx"},
     //Tomba CD32X's engine (MicroNut99/Tomba_CD32X fpga/, docs/02): build 10, 21 Nov 2026 - TBTEST's frames right on the

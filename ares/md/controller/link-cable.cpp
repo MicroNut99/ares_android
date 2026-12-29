@@ -153,8 +153,8 @@ auto LinkCable::wait() -> void {
 auto LinkCable::drive(n8 control, n8 latch) -> void {
   wait();
   if(interrupt != (bool)control.bit(7)) {
-    //the I/O chip's HL output to the VDP is TH gated by TH-INT: switched on with TH low already, HL falls now. D32XR's link needs
-    //it: it switches TH-INT off while it sends, and the other console may have pulled TH low meanwhile and waits for the answer
+    //the I/O chip's HL output to the VDP is TH gated by TH-INT: switched on with TH low already, HL falls now (as the
+    //hardware is understood; not measured). D32XR's link switches TH-INT off while it sends, and the other may pull TH low then
     interrupt = control.bit(7);
     if(!detached) follow();
     if(interrupt && !detached && thLow) vdp.irq.external.pending = 1;
