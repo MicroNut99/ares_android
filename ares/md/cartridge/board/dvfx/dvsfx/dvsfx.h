@@ -17,9 +17,13 @@ extern "C" {
  * (0x3DFFF0); the renderer's command port (0x3E0000-0x3FFFFF) is untouched. */
 #define DVSFX_CMD     0x3DC000
 #define DVSFX_STATUS  0x3DC200
-#define DVSFX_KIT     0x0002     /* 2: the interpolation filter (DVFX 12c); 1: straight lines (DVFX 12) */
+#define DVSFX_KIT     0x0003     /* 3: the music stream (DVFX 22); 2: the interpolation filter (DVFX 12c); 1: straight lines */
 enum { DVSFXS_MAGIC = 0, DVSFXS_KIT, DVSFXS_ACTIVE, DVSFXS_CMDS, DVSFXS_BAD, DVSFXS_TICKS, DVSFXS_LASTOP, DVSFXS_COUNT,
+    DVSFXS_MPLACE,               /* kit 3: the stream's bytes taken since its MUSIC command (mod 65,536) */
+    DVSFXS_MHELD,                /* kit 3: the samples held because the ring was empty, this track (stops at 65,535) */
+    DVSFXS_MWRITTEN,             /* kit 3: the bytes the MCU wrote into the ring since the MUSIC command (mod 65,536) */
     DVSFXS_N };
+/* DVSFXS_ACTIVE: bits 0-7 the voices, bit 8 (kit 3) the music playing or waiting for its header */
 #define DVSFX_MAGIC   0x4456      /* 'DV' */
 
 /* ---- the command bytes: a byte with bit 7 set starts a command, its data bytes are 0-127 -----------------------
@@ -29,8 +33,30 @@ enum { DVSFXS_MAGIC = 0, DVSFXS_KIT, DVSFXS_ACTIVE, DVSFXS_CMDS, DVSFXS_BAD, DVS
 #define DVSFX_OP_UPDATE 0x90  /* | voice: vol_l, vol_r (2 bytes) */
 #define DVSFX_OP_STOP   0xA0  /* | voice */
 #define DVSFX_OP_ALLOFF 0xC0  /* every voice stopped */
+#define DVSFX_OP_MUSIC  0xD0  /* (kit 3) vol, flags (bit 0: loop): the stream from its start - see "the music" */
+#define DVSFX_OP_MUSOFF 0xE0  /* (kit 3) the music off */
+#define DVSFX_OP_MUSVOL 0xF0  /* (kit 3) vol */
 #define DVSFX_VOICES    8
 /* vol: 0-127, out = sample x vol >> 7 into that side */
+
+/* ---- the music (kit 3, DVFX 22; after DOOM CD32X's doomsfx kit 6, console-proven 25 Dec 2026): a stream ---------
+ * DOOM's stream goes through the cart's SRAM chip; here that chip is the renderer's, and the MCU's writes to the
+ * second PSRAM would cut the voices' reads (the core does not give way). So the ring is the FPGA's own block RAM,
+ * DVSFX_RING bytes: the MCU writes it at its address DVSFX_RING_MCU + a (krikzz's "mapper io" space, which reaches no
+ * memory chip; the mapper takes the bytes as krikzz's MD+ takes its PCM) - the game has the MCU copy the track there
+ * a piece at a time (CMD_F_FRD_MEM), ring address after ring address, round and round.
+ * MUSIC: the read place and both counts to 0; the core then waits for bytes. A byte is taken only while
+ * WRITTEN - PLACE is not 0 (it never plays what was not written since the command; the game keeps WRITTEN - PLACE
+ * under DVSFX_RING). First the header, 8 bytes, one a sample: 'M', 'U', 0, flags (bit 0: stereo - it must be set;
+ * bit 1: 44,100 Hz - a frame every output sample; clear: 22,050 Hz, a frame every second sample and the sample
+ * between halfway from the last), the frame count (32 bits, high byte first; 0: none). Then a byte a frame: IMA
+ * ADPCM, the left sample's nibble high, the right's low; both decoders from predictor 0, index 0. With no byte to take
+ * the last output is held (DVSFXS_MHELD). After the last frame: loop - the next 8 bytes are a header again (the
+ * game sends the track round: header + frames must be a whole number of its pieces); no loop - the music ends.
+ * Its output x vol >> 7 goes into both sides' sums before the voices. */
+#define DVSFX_RING      16384
+#define DVSFX_RING_MCU  0x1830000
+#define DVSFX_MUS_MAGIC 0x4D55
 
 /* ---- the bank (DVSFX in DVPACKS.BIN, tools: port/tools/make_dvsfx.py), copied to the second PSRAM (cart 0x800000)
  * by the MCU at the start. 16-bit words, big-endian: word 0 'SD' (0x5344), word 1 the sounds' count n; then n
@@ -66,10 +92,18 @@ typedef struct {
     uint8_t  ph;                 /* the output sample's count, 0-2 */
     uint16_t st[DVSFXS_N];
     uint16_t count;              /* the bank's sound count, read with every lookup */
+    /* the music (kit 3) */
+    uint8_t  m_on, m_sact, m_loop, m_vol, m_hc, m_hi, m_phase, m_ok;
+    uint16_t m_rp;               /* the ring's next byte */
+    uint32_t m_len, m_pos;
+    int32_t  m_pred, m_predr, m_prev, m_prevr, m_out, m_outr;
+    int16_t  m_idx, m_idxr;
+    uint8_t  ring[DVSFX_RING];
 } dvsfx_t;
 
 void     dvsfx_reset(dvsfx_t *s);
 void     dvsfx_byte(dvsfx_t *s, uint8_t b);                    /* a command read */
+void     dvsfx_ring_write(dvsfx_t *s, uint32_t a, uint8_t b);  /* (kit 3) the MCU writes ring byte a (0 .. DVSFX_RING - 1) */
 uint16_t dvsfx_status(const dvsfx_t *s, int k);
 /* one output sample (44,100 Hz); bank: the bank's words as the PSRAM holds them (host order), nwords long */
 void     dvsfx_tick(dvsfx_t *s, const uint16_t *bank, uint32_t nwords, int16_t *l, int16_t *r);

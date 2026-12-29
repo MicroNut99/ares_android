@@ -46,7 +46,7 @@ struct EdioModel {
     case 0x0: { u8 b = 0; if(!tx.empty()) { b = tx.front(); tx.erase(tx.begin()); } return (n16)(b << 8 | b); }
     case 0x2: return (n16)((tx.empty() ? 0x8000 : 0) | std::min<size_t>(tx.size(), 0x7ff));
     case 0x4: { strobe = !strobe; return (n16)(0x55a0 | 0x01 | (strobe ? 0x08 : 0) | (copying() ? 0x02 : 0)); }
-    case 0x6: { static u16 ms; return (n16)(ms++); }   //(the timer: a step each read)
+    case 0x6: return (n16)(cpu.uptime / 7670);   //(TIMER: milliseconds, as krikzz's base_io.sv counts; up to 29 Dec 2026 a step each read)
     }
     return data;
   }
@@ -101,7 +101,7 @@ struct EdioModel {
         if(file) { fclose(file); file = nullptr; }
         if(!sdRoot.empty()) {
           const std::string h = host(s);
-          if(mode & 0x02) file = fopen(h.c_str(), (mode & (0x08 | 0x04)) ? "w+b" : (mode & 0x10) ? "a+b" : "r+b");
+          if(mode & 0x02) file = fopen(h.c_str(), (mode & (0x08 | 0x04)) ? "w+b" : "r+b");   //(FA_OPEN_ALWAYS: the file as it is, written from its start - not appended to)
           else file = fopen(h.c_str(), "rb");
           if(!file && (mode & 0x02) && (mode & 0x10)) file = fopen(h.c_str(), "w+b");
           if(file && (mode & 0x30) == 0x10) fseek(file, 0, SEEK_SET);

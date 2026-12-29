@@ -47,6 +47,7 @@ private:
   };
   auto memory() -> Memory* { return (Memory*)ares::MegaDrive::linkCableUser(); }
 
+  auto publish() -> void;                  //buttons to the companion
   auto open(u32 port) -> bool;
   auto close() -> void;
   auto network() -> void;                  //the network thread

@@ -48,8 +48,14 @@ console 2, played with those of *Controller Port 2*. Both are heard and played a
 says which console a window is and whether the other answers. The second window keeps its own cart file. A window that
 is paused counts as a pulled cable until it goes on. Each window can have a sound output of its own (Settings > Audio).
 
-Headless: `ARES_LINK=<name>:1` and `:2`, one for each process. Games that take the port's TH interrupt (D32XR's link code)
-get it. Not modelled: the port's serial (UART) mode.
+Made for OutRun CD32X V39 (which polls the port). Games that take the port's TH interrupt (D32XR's link code) get it.
+Not modelled: the port's serial (UART) mode. Headless: `ARES_LINK=<name>:1` and `:2`, one for each process;
+`ARES_LINK_NOISE=<n>` spoils one of the lines in about one read of n, to test a driver's checks and resends (each process
+says at its end how many reads were spoilt, and how often both consoles drove a data line). DevilutionX_32X_SDFX kit 61's
+link test runs on it.
+
+The EverDrive PRO's TIMER register (`0xA130D6`) counts milliseconds, as krikzz's `base_io.sv` does (until 29 Dec 2026
+ares stepped it at each read).
 
 ### Link cable over the network: two computers
 
@@ -72,6 +78,11 @@ and both wait when the line stops. Every 64 frames the two computers compare the
 differ. The host's timing, cart and region settings hold on both; the cart starts blank and nothing is saved; no save
 states, rewind, run-ahead, reset or cheats meanwhile. If a player leaves or the line is dead for 10 seconds, the game goes
 on alone, as with the cable pulled. Command line: `--link-host`, `--link-join <address>`.
+
+Tested 29 Dec 2026 with OutRun CD32X V40: a linked race between two ares on one Linux computer over a line made bad on
+purpose (40-60 ms, 5 % lost), the four consoles' memories equal through all 3,776 frames. Not run yet between two real
+computers. For tests: `ARES_NET_TEST=<delay ms>,<jitter ms>,<loss %>`, `ARES_NET_LOG=1`,
+`ARES_NET_PRESS=<frame>:<buttons, hex>,...`.
 
 ## Mega EverDrive PRO (16 MB)
 
@@ -358,6 +369,43 @@ step per read, so the 68000's own timings of a copy mean nothing here. Run: the 
 `mega-pro.rbf.ares` beside it, `--machine 32x --ramcart-type everdrive`, `ARES_EDIO_SD=<the card's folder>`.
 DevilutionCD32X's `tests/dvtest` (DVTEST 1) runs to DONE here: 2,539 frames played, 169 pictures read back, all equal
 to the PC model's; four SD copies while the renderer draws, both right. A green run here is never a console pass.
+
+**DevilutionX_32X_SDFX (the project's name since 28 Dec 2026; the repository is still MicroNut99/DevilutionCD32X), as of
+its kit 56 (29 Dec 2026).** The `.rbf` has not changed since kit 42: `mega-pro.rbf` step 13, model `dvfx5` - the
+renderer, the sound core (`dvsfx`: effects, speech, the music's stream), the lights' core (`dvlt`) and the store
+(`dvst`, 256 KB the SH2s write a byte a read). `dvfx/fx.h` is kit 56's (the renderer's model `fxm` is unchanged).
+- *The cart as kit 56 uses it.* The first PSRAM's low 4 MB is what the 32X sees: the ROM, the level's pack at
+  0x206000 (1,744 KB), the hero's look's stubs at 0x3BA000, the speech table at 0x3BF000, the renderer's picture at
+  0x3C0000, the store's window at 0x3D4000, the sound core's commands at 0x3DC000, the store's at 0x3DC400, the
+  lights' core at 0x3DC800. Above it only the renderer reads (by whole address; the SH2s cannot): the loading
+  pictures at 0x400000, the hero's look at 0x500000, a level's far monsters at 0x580000 (new in kit 56, up to 1 MB).
+  The second PSRAM (0x800000, 6 MB) is the sound bank. All of it arrives by the MCU's bulk copy from the SD card.
+- *The lights' core's time (29 Dec 2026).* The model made a window at once and never said busy; the game's count of
+  status reads a window (its timing row's `LT 1/n`) was 0 here and 205 (town) / 878-1,185 (dungeon) on the owner's
+  console (kit 41's video, 28 Dec). Status word 2 bit 15 is now set for 264 clocks of 50 MHz after `B0` and 16.2
+  clocks a cell of the model's work for each light, one after another - fitted to the core's Verilator run
+  (`fpga/lt/sim`, 400 single lights: clocks = 16.21 x cells - 256; a light of radius 10 is ~9,550 clocks, 0.19 ms).
+  The row now reads `LT1/153` to `LT1/1113` in the dungeon here. `DVLT_BUSY=0`: as before.
+- *The console's speed against `ARES_32X_TIMING=everdrive`*, from the game's timing row (ms a game tick: T all, L
+  the game's logic, D the drawing's commands, W waiting for the renderer). **Kit 56 on the owner's console (his videos
+  of 29 Dec 2026) against kit 56 here:** town, console `T50 L1-2 D15-17 W30-34` - here `T50 L2 D16-17 W31`; a dungeon
+  level in play, console (Diablo's level 12) `T50 L7-10 D20-30 W9-22`, lights' core `LT1/152-210` - here (Diablo's
+  levels 4 and 5, Hellfire's 1) `L8-11 D20-31 W10-22`, `LT1/153-190`; with panels open the console drops to F17
+  (`T57`). The town agrees to the millisecond; the dungeon is the same range on other levels. (Kit 41's video had
+  `L9` in the town and `L20-22` in the dungeon: that was kit 41, not the console - kit 56 does not show it.)
+  Costs tried here before those videos came (the cart's read x2 and x3, a cached line from the cart x3, frame buffer
+  reads x3 and writes x12, SDRAM reads x2.5, an SDRAM line x3): none is needed. **The `everdrive` figures are
+  unchanged.**
+- *A level's load*, the game's own count on the timing row (`LD`, tenths of a second, the fades not in it; then the
+  SD card's copies: `P` the level's pack, `S` sounds, `F` far monsters, `K` the hero's look). Console, kit 56: the
+  town `LD20 P1 S2 F0 K0` (Hellfire and Diablo), Diablo's level 12 `LD43 P2 S0 F0 K0`. Here: the town `LD19-20 P1
+  S2`, Diablo's level 1 2.9 s, level 4 5.3 s, level 5 7.8 s, Hellfire's level 17 13.0 s (its generator 10.1 s),
+  level 20 6.7 s, the card's copies 0.1-0.3 s of each. The town's load agrees; a dungeon's load is the SH2 making
+  the level on both. Older videos, panel off to panel on, the fades in it: Diablo town -> level 1 5.4 s, Hellfire
+  town -> level 17 10.2 s, town -> level 24 9.9 s.
+- *Not modelled:* the MCU's TIMER (a step a read); the renderer's time a picture beyond `DVFX_FRAME_US`; the sound
+  core's and the store's own busy times.
+A green run here is never a console pass.
 
 **Tomba CD32X's engine, `tomba` (21 Nov 2026; on the branch `tomba-engine`).** A PS1 drawing machine beside krikzz's
 `map_ssf` (MicroNut99/Tomba_CD32X `fpga/tomba_core.sv`): a GTE, the game's model drawing loops, DrawOTag's walk, the

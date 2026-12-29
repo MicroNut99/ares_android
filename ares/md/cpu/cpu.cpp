@@ -66,6 +66,7 @@ auto CPU::step(u32 clocks) -> void {
   refresh.external += clocks;
   Thread::step(clocks);
   linkCable.step(clocks);
+  uptime += clocks;
   cyclesUntilFullSync -= clocks;
 }
 
@@ -97,7 +98,7 @@ auto CPU::power(bool reset) -> void {
   Thread::create(system.frequency() / 7.0, std::bind_front(&CPU::main, this));
 
   tmssEnable = system.tmss;
-  if(!reset) ram.fill();
+  if(!reset) ram.fill(), uptime = 0;    //(from power-on: the network link's two computers must count alike)
 
   io = {};
   io.version = tmssEnable;

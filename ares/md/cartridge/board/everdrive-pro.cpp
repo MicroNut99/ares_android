@@ -470,6 +470,10 @@ struct EverDrivePro : Interface {
   struct RbfKnown { const char* sha256; const char* name; const char* model; };
   static constexpr RbfKnown rbfKnown[] = {
     //DevilutionCD32X FX step 10 (FX_14.md section 7, 22 Dec 2026): the sound core's kit 2 (the interpolation filter)
+    //DevilutionX_32X_SDFX step 12 (FX_30.md, the owner's fit of 27 Dec 2026): step 11 + the lights' core
+    {"19eed24b207b799e46a2013b4c58cbf3d0ee35c312f3e12508e0642663beff64", "DevilutionX_32X_SDFX DVFX39 (renderer + sound core kit 3 + the lights' core; step 12)", "dvfx4"},
+    {"bdac3f4c9569421563b2cf02e03b45157443d2866f08d0b6865be5a88f1ce1c4", "DevilutionX_32X_SDFX DVFX42 (step 12 + the store: 256 KB of the SRAM the SH2s write a byte a read; step 13)", "dvfx5"},
+    {"3ed9c6df7a8ccb4fc1660cfd9b1d8391e95e1093579e37fcf312a9b0c216fab4", "DevilutionCD32X FX DVFX22 (renderer + sound core kit 3: the music stream; step 11)", "dvfx3"},
     {"a38eafb45c4a21c61de08d46db4ea6cbfc4308a8dbad04abe038dae2b03c53f6", "DevilutionCD32X FX DVFX12c (renderer + sound effects, kit 2)", "dvfx2"},
     //the DOOM32X_SDFX / OpenLara32X_SDFX sound core (fpga/doomsfx; the built files: MicroNut99/SDCard-DeepStorage rbf/),
     //the owner's Quartus builds: kit 3 (DOOM V11-V15), kit 4 (OpenLara V3), kit 5 (DOOM V17), kit 6 (DOOM V18 / V19,
@@ -570,7 +574,7 @@ struct EverDrivePro : Interface {
   };
   static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "ordbg", "orfx", "cartfx-hur", "cartfx-oj", "cartfx-stx",
                                                "cartfx-hur8", "cartfx-oj8", "cartfx-stx8",
-                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx", "dvfx", "dvfx2", "doomsfx", "neo68k", "rrfx", "tomba12", "tomba12b", "jfgeo"};    //the models this board has (more as cores are added)
+                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx", "dvfx", "dvfx2", "dvfx3", "dvfx4", "dvfx5", "doomsfx", "neo68k", "rrfx", "tomba12", "tomba12b", "jfgeo"};    //the models this board has (more as cores are added)
 
   auto identifyRbf() -> void {
     rbfModel = "";
@@ -1401,8 +1405,35 @@ struct EverDrivePro : Interface {
   //beside it, eight voices of IMA ADPCM from the second PSRAM (after DOOM CD32X's doomsfx). Console reads of cart
   //0x3DC000 + 2b send the byte b, of 0x3DC200 + 2k read status word k; the sound: the model (dvfx/dvsfx, equal to the
   //core sample for sample in Verilator), 44,100 Hz. DVSFX_LOG=n prints the first n command bytes.
-  bool dsOn = false;                        //rbfModel == "dvfx2"
+  bool dsOn = false;                        //rbfModel == "dvfx2" or "dvfx3"
+  bool dsKit3 = false;                      //"dvfx3": the core's kit 3 (the music stream; DVFX 22) - "dvfx2" answers as kit 2
   dvsfx_t* ds = nullptr;
+  //"dvfx5": the store (fpga/st, DVFX 42): reads of 0x3DC400 + 2b send the byte b (A0 lo mid hi: the pointer; A1 nlo nhi
+  //d...: n bytes from it on; A2 p: the window's page), 0x3DC600 + 2k status word k, 0x3D4000-0x3DBFFF the window
+  //(32 KB of the 256). A byte is there at once: the core's queue is not modelled - it never says busy here.
+  bool stOn = false;
+  struct St {
+    int op = 0, got = 0, page = 0; u32 ptr = 0, cnt = 0, bytes = 0, bad = 0;
+    std::vector<u8> mem = std::vector<u8>(256 * 1024);
+  } st;
+  //"dvfx4": the lights' core (fpga/lt): reads of 0x3DC800 + 2b send the byte b (B0 x0 y0: a new window; B1 x y r off:
+  //a light), 0x3DCA00 + 2k status word k, 0x3DCC00 + 2w the window's word w. The window is the model's (dvfx/dvlt),
+  //made at once; its TIME is the core's own (29 Dec 2026): status word 2 bit 15 says busy for 264 clocks of 50 MHz
+  //after B0 (the window cleared) and 16.2 clocks a cell of the model's work for each light, one after another as the
+  //core's queue has them - fitted to fpga/lt/sim's Verilator run of dvlt_core.sv, 400 single lights: clocks = 16.21 x
+  //cells - 256 (a light of radius 10: ~9,550 clocks, 0.19 ms; worst residual 1,150 clocks). The owner's console, kit 41
+  //(video of 28 Dec 2026): the game's count of status reads a window (the timing line's LT x/n) 205 in the town,
+  //878-1,185 in the dungeon; without this it was 0 here. DVLT_BUSY=0 turns it off.
+  bool ltOn = false;
+  struct Lt {
+    int op = 0, got = 0; u8 a[3] = {};
+    int x0 = 0, y0 = 0, n = 0; bool dirty = true;
+    dvlt_light l[DVLT_MAXLIGHTS];
+    uint8_t win[DVLT_W * DVLT_W];
+    u32 cmds = 0, bad = 0; long cells = 0;
+    u64 busyUntil = 0;   //(cfxNow's nanoseconds)
+    bool timed = !getenv("DVLT_BUSY") || atoi(getenv("DVLT_BUSY"));
+  } lt;
   std::vector<uint16_t> dsBank;             //the second PSRAM's words (cart 0x800000 on), as the MCU's copies leave them
   Node::Audio::Stream dsStream;
   f64 dsOwed = 0;
@@ -1516,6 +1547,12 @@ struct EverDrivePro : Interface {
   }
   static auto edioBulk(void* ctx, u32 addr, const u8* d, u32 n) -> void {   //the MCU's copy from the SD card into the PSRAM
     auto& self = *(EverDrivePro*)ctx;
+    if(addr >= 0x1830000 && addr < 0x1840000) {   //krikzz's "mapper io" space: no memory chip. dvfx3 (the sound core's
+      //kit 3, DVFX 22): the music's ring, a byte an address (fpga/rtl/map_dvfx.sv); any other configuration: nothing
+      if(self.dsOn && self.dsKit3) for(u32 i : range(n)) dvsfx_ring_write(self.ds, addr - 0x1830000 + i, d[i]);
+      else print("[edio TRAP] the SD card's copy to ", hex(addr, 7L), " (mapper io): this configuration takes nothing there\n");
+      return;
+    }
     if((addr >> 23 & 3) == 2) {   //the MCU's 0x1000000: the SRAM chip (512 KB) - doomsfx kit 5's stream ring, not the PSRAM
       if(!self.dmRing.empty()) for(u32 i : range(n)) {
         u32 b = (addr + i) & 0x7ffff; uint16_t& w = self.dmRing[b >> 1];
@@ -1987,9 +2024,13 @@ struct EverDrivePro : Interface {
       for(u32 n : range(0x40000)) cfxSram[n] = (u16)(n * 0x9e37 + 0x5a5a);
       cfxReset();
     }
-    dvOn = rbfModel == "dvfx" || rbfModel == "dvfx2";
+    dvOn = rbfModel == "dvfx" || rbfModel == "dvfx2" || rbfModel == "dvfx3" || rbfModel == "dvfx4" || rbfModel == "dvfx5";
     if(dvOn) dvReset();
-    dsOn = rbfModel == "dvfx2";
+    dsOn = rbfModel == "dvfx2" || rbfModel == "dvfx3" || rbfModel == "dvfx4" || rbfModel == "dvfx5";
+    dsKit3 = rbfModel == "dvfx3" || rbfModel == "dvfx4" || rbfModel == "dvfx5";
+    ltOn = rbfModel == "dvfx4" || rbfModel == "dvfx5";
+    stOn = rbfModel == "dvfx5";
+    lt = {};
     if(dsOn) {
       if(!ds) ds = new dvsfx_t;
       dvsfx_reset(ds);
@@ -1997,7 +2038,7 @@ struct EverDrivePro : Interface {
       dsStream = cartridge->node->append<Node::Audio::Stream>("DVFX SFX");
       dsStream->setChannels(2);
       dsStream->setFrequency(44100);
-      print("[EverDrive PRO] dvfx2: DevilutionCD32X FX's sound core (the model) beside the renderer\n");
+      print("[EverDrive PRO] ", rbfModel, ": DevilutionCD32X FX's sound core (the model", dsKit3 ? ", kit 3: the music stream" : ", as kit 2", ") beside the renderer\n");
     }
     edio.ctx = this; edio.bulk = &EverDrivePro::edioBulk; edio.nowUs = &EverDrivePro::edioNow;
     dmOn = rbfModel == "doomsfx";
@@ -2337,8 +2378,106 @@ struct EverDrivePro : Interface {
         static int dslog = getenv("DVSFX_LOG") ? atoi(getenv("DVSFX_LOG")) : 0;
         if(a < 0x3dc200) {
           if(dslog > 0) { dslog--; print("[dvsfx] byte ", hex((a - 0x3dc000) >> 1, 2L), "\n"); }
-          dvsfx_byte(ds, (u8)((a - 0x3dc000) >> 1));
-        } else return (n16)dvsfx_status(ds, (int)((a >> 1) & 7));
+          const u8 b = (u8)((a - 0x3dc000) >> 1);
+          //(dvfx2 is the kit 2 core: the music's commands are bad bytes there; the model counts them so by its own rule
+          // only as kit 3, so they are dropped here - a game asks the kit before it sends them)
+          if(dsKit3 || b < 0xd0) dvsfx_byte(ds, b);
+        } else {
+          const int k = (int)((a >> 1) & (dsKit3 ? 15 : 7));
+          return (n16)(k == 1 && !dsKit3 ? 2 : dvsfx_status(ds, k));
+        }
+      }
+    }
+    if(stOn) {   //(dvfx5: the store, before the renderer's window)
+      const u32 a = (u32)(n22)address & ~1u;
+      if(a >= 0x3dc400 && a < 0x3dc600) {
+        const u8 b = (u8)((a - 0x3dc400) >> 1);
+        if(st.op == 0) {
+          st.got = 0;
+          if(b == 0xa0) st.op = 1; else if(b == 0xa1) st.op = 2; else if(b == 0xa2) st.op = 3; else st.bad++;
+        } else if(st.op == 1) {
+          if(st.got == 0) st.ptr = (st.ptr & ~0xffu) | b;
+          else if(st.got == 1) st.ptr = (st.ptr & ~0xff00u) | b << 8;
+          else { st.ptr = (st.ptr & 0xffffu) | (b & 3) << 16; st.op = 0; }
+          st.got++;
+        } else if(st.op == 2) {
+          if(st.got == 0) st.cnt = b;
+          else { st.cnt |= b << 8; st.op = st.cnt ? 4 : 0; }
+          st.got++;
+        } else if(st.op == 3) {
+          st.page = b & 7; st.op = 0;
+        } else {
+          st.mem[st.ptr & 0x3ffff] = b; st.ptr = (st.ptr + 1) & 0x3ffff; st.bytes++;
+          if(--st.cnt == 0) st.op = 0;
+        }
+        return (n16)0xffff;
+      }
+      if(a >= 0x3dc600 && a < 0x3dc800) {
+        switch((a >> 1) & 15) {
+        case 0: return (n16)0x5354;
+        case 1: return (n16)1;
+        case 2: return (n16)0;
+        case 3: return (n16)st.bytes;
+        case 4: return (n16)st.bad;
+        case 5: return (n16)st.ptr;
+        case 6: return (n16)(st.page << 2 | st.ptr >> 16);
+        }
+        return (n16)0;
+      }
+      if(dvOn && a >= 0x3d4000 && a < 0x3dc000) {
+        const u32 o = st.page * 0x8000 + (a - 0x3d4000);
+        return (n16)(st.mem[o] << 8 | st.mem[o + 1]);
+      }
+    }
+    if(ltOn) {   //(dvfx4: the lights' core's window, before the renderer's)
+      const u32 a = (u32)(n22)address & ~1u;
+      if(a >= 0x3dc800 && a < 0x3dd000) {
+        if(a < 0x3dca00) {
+          const u8 b = (u8)((a - 0x3dc800) >> 1);
+          if(lt.op == 0) {
+            lt.got = 0;
+            if(b == 0xb0) lt.op = 1; else if(b == 0xb1) lt.op = 2; else lt.bad++;
+          } else if(lt.op == 1) {
+            if(lt.got == 0) { lt.a[0] = b; lt.got = 1; }
+            else {
+              lt.x0 = (s8)lt.a[0]; lt.y0 = (s8)b; lt.n = 0; lt.dirty = true; lt.op = 0; lt.cmds++; lt.cells = 0;
+              if(lt.timed) lt.busyUntil = max(lt.busyUntil, cfxNow()) + 264 * 20;
+            }
+          } else {
+            if(lt.got < 3) lt.a[lt.got++] = b;
+            else {
+              if(lt.n >= DVLT_MAXLIGHTS) lt.bad++;
+              else {
+                auto& q = lt.l[lt.n++];
+                q.x = (s8)lt.a[0]; q.y = (s8)lt.a[1]; q.r = lt.a[2] & 15;
+                q.xoff = (s8)((b & 15) << 4) >> 4; q.yoff = (s8)(b & 0xf0) >> 4;
+                lt.dirty = true;
+                if(lt.timed) {
+                  uint8_t tmp[DVLT_W * DVLT_W];
+                  long c = dvlt_window(lt.x0, lt.y0, &q, 1, tmp);
+                  lt.busyUntil = max(lt.busyUntil, cfxNow()) + (u64)(c * 324);   //16.2 clocks of 20 ns a cell
+                }
+              }
+              lt.op = 0; lt.cmds++;
+            }
+          }
+          //(a command read answers as any read of the area does: falls through)
+        } else {
+          if(lt.dirty) { lt.cells = dvlt_window(lt.x0, lt.y0, lt.l, lt.n, lt.win); lt.dirty = false; }
+          if(a < 0x3dcc00) {
+            switch((a >> 1) & 7) {
+            case 0: return (n16)0x4c54;
+            case 1: return (n16)1;
+            case 2: return (n16)(lt.n << 6 | lt.n | (lt.timed && cfxNow() < lt.busyUntil ? 0x8000 : 0));
+            case 3: return (n16)lt.cmds;
+            case 4: return (n16)lt.bad;
+            case 5: return (n16)lt.cells;
+            default: return (n16)0xa55a;
+            }
+          }
+          const u32 w = (a >> 1) & 255;
+          return (n16)(lt.win[4 * w] << 12 | lt.win[4 * w + 1] << 8 | lt.win[4 * w + 2] << 4 | lt.win[4 * w + 3]);
+        }
       }
     }
     if(dvOn && !cpu.active() && (u32)(n22)address >= 0x3c0000) {   //(dvfx: the renderer's window, once keyed)

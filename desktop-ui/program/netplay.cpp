@@ -1,6 +1,7 @@
 #include "../desktop-ui.hpp"
 
 #if defined(PLATFORM_WINDOWS)
+  #include <nall/windows/windows.hpp>
   #include <winsock2.h>
   #include <ws2tcpip.h>
 #else
@@ -317,10 +318,21 @@ auto Netplay::frame() -> bool {
   if(remoteHave <= frameNumber) return false;                     //(the other player's buttons are not here yet)
   sampled = false;
   latched = local[frameNumber % Ring];
-  m->input[console - 1][frameNumber % Ring] = latched;
-  m->input[2 - console][frameNumber % Ring] = remote[frameNumber % Ring];
-  m->have = frameNumber + 1;
+  publish();
   return true;
+}
+
+//the buttons to the companion as soon as they are known, also from the network thread: the two consoles' frames do not end
+//at the same moment, so the companion may need the next frame's while this console waits at the cable for the companion
+auto Netplay::publish() -> void {   //(mutex held)
+  auto m = memory();
+  if(!m) return;
+  u32 to = min(localHave, remoteHave);
+  for(u32 n = m->have; n < to; n++) {
+    m->input[console - 1][n % Ring] = local[n % Ring];
+    m->input[2 - console][n % Ring] = remote[n % Ring];
+    m->have = n + 1;
+  }
 }
 
 auto Netplay::idle() -> void {
@@ -527,6 +539,7 @@ auto Netplay::receive(const u8* data, u32 size) -> void {
     remote[remoteHave % Ring] = values[n];
     remoteHave++;
   }
+  publish();
   if(remoteHave > frameNumber) arrived.notify_one();
   if(sum.frame) theirSum = sum;
   if(theirSum.frame && theirSum.frame == mySum.frame && (theirSum.a != mySum.a || theirSum.b != mySum.b) && !drifted) {
