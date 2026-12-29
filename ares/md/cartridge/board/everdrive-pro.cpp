@@ -66,8 +66,39 @@
 //    the registers and C itself. After a reset the launcher is put back in bank 0, as starting it
 //    again from the EverDrive menu would.
 
+//fpga-rayman (merged into main 21 Dec 2026): a custom mega-pro.rbf beside the launcher can add hardware to the cart. With
+//ARES_RAYFX=1 this board has Rayman CD32X's compositor (MicroNut99/Rayman_32X_RAM fpga/model/rayfx.h: the reference
+//model, the same C) - SH2 reads of cart 0x3E0000-0x3FFFFF go to it once its key is read; off by default (the
+//standard EverDrive). A green run here is never a console pass.
+//The cart geometry engine of Jumping Flash CD32X (a custom mega-pro.rbf on the console: krikzz's SSF
+//mapper plus the engine): the rbf model "jfgeo" (a mega-pro.rbf.ares sidecar saying jfgeo), or ARES_JFGEO=1.  The engine is JumpingFlash_CD32X's reference model,
+//fpga/jfgeo/jfgeo.c (copied into jfgeo/; keep the two the same): window 0's fourth 512 KB, cart
+//0x180000-0x1fffff, is the engine whatever bank is switched there; jfgeo.h has the register map.
+//Timing: a GO makes the frame at once (into the buffer the SH2s are not reading) and the engine
+//reports busy for an estimate of the FPGA's time at 50 MHz, from the Verilog in Verilator with the
+//console on the cart (fpga/jfgeo/sim/tb_cart.cpp, World 1-1's start view 554k clocks): 12 clocks a
+//PSRAM read, 6 an SRAM write, 40 a vertex, 8 a triangle.  Not checked on a console.
+namespace JfGeo {
+#include "jfgeo/jfgeo.c"
+}
+
 struct EverDrivePro : Interface {
   using Interface::Interface;
+  //The cart model (the pak's "everdriveModel"): "pro" (the default, everything above) or "x7" - the Mega EverDrive X7
+  //(README-EVERDRIVE-X7.md, console 22 Dec 2026): the same extended SSF mapper; no MCU (no FIFO at 0xA130D0, no MD+), no
+  //FPGA configuration from the card; the I/O block (the mapper's registers read back 0x0000, the SD card's SPI at
+  //0xA130E0-E7) answers the 68000 only with RV = 1; bank 31's upper 256 KB keeps its odd bytes through a reset but not
+  //through a power-off. The SD card controller follows the model (sdcard/sdcard.hpp; ARES_SD_CONTROLLER to try another).
+  bool x7 = false;
+  SdCard sd;
+  rfx_t ray;                     //(Rayman CD32X's compositor, fpga-rayman: ARES_RAYFX=1)
+  bool rayPresent = false;
+  static auto rayCart(void* ctx, u32 addr) -> u8 {
+    auto& self = *(EverDrivePro*)ctx;
+    u32 word = self.offset((n24)(addr & ~1u)) >> 1;
+    n16 w = self.ram[word];
+    return addr & 1 ? (u8)w.byte(0) : (u8)w.byte(1);
+  }
   Memory::Writable<n16> ram;     //16 MB: bank n is words n << 18 ... (n << 18) + 0x3ffff
   n5 bank[8];                    //the bank in each 512 KB window
   n1 mode32x;                    //X
@@ -102,7 +133,340 @@ struct EverDrivePro : Interface {
   //that file in the pak as "mega-pro.rbf" (and a "mega-pro.rbf.ares" beside it, a line naming the model,
   //for a configuration of our own).  ares does not run a bitstream: it knows each configuration by its
   //SHA-256 and models what that configuration is.  Off with ARES_RBF=0 (the file is ignored).
+  string rbfParams;       //the sidecar's whole line (the model's parameters)
   string rbfModel;        //"" (no file: the built-in SSF mapper), "ssf", or what it was found to be
+
+  //"neo68k" (Metal Slug CD32X docs/14, fpga/rtl/neo_core.sv): the Neo Geo's 68000 on the cart, running SNK's
+  //program for the SH2s, which only draw.  ares's 68000 as the cart's thread at 12 MHz; around it the Neo Geo's
+  //memory map as neo_core.sv has it (the port's recomp/ng.c, lockstep-checked against FBNeo), the I/O ports as the
+  //32X port's ng_game.c answers them.  Its memories: work RAM, VRAM, palette, backup RAM inside (the FPGA's own
+  //SRAM); the program ROM (2 MB), the BIOS (128 KB) and the boot block (make_boot.py) in the image's banks, named in
+  //mega-pro.rbf.ares ("neo68k prog=<bank> bios=<bank> boot=<bank> window=<bank>").  Reset: the vectors and the
+  //state from the boot block (0xE00000) until it writes 0xEFFFFE.
+  //The SH2s' window (bank `window`, never 31; protocol v2, Metal Slug docs/14): reads of 0x00000-0x12fff and
+  //0x13000-0x25fff are the two frame buffers (VRAM 0x11000, then the palette bank in use 0x2000), copied at each
+  //vblank into the one the SH2s have not taken; 0x30000-0x3ffff the work RAM, live; 0x40000-0x7ffff commands - a
+  //read of word k = (offset - 0x40000) / 2 is command k >> 12 with the value k & 0xfff, the word read back its answer:
+  //  0 status: the frames run | the latest buffer in bit 15      1 pad 1 (0x300000)      2 pad 2 (0x340000)
+  //  3 start / select (0x380000)      4 coins (0x320001)      5 go: the frame copied, the vblank interrupt raised
+  //  6 the next sound command (0x8000 | it; 0 none)      7 control (bit 0 run, bit 1 reset)
+  //  8 / 9 a work RAM address, its low 12 / high 4 bits      10 the byte written there
+  //  11 take: the latest frame buffer is the SH2s' until the next take - answers its number (0 / 1) | the frame << 1
+  struct Neo68k : M68000 {
+    EverDrivePro& ed;
+    Neo68k(EverDrivePro& e) : ed(e) {}
+    u32 progBank = 20, biosBank = 24, bootBank = 25, window = 27;
+    //the packed form (Metal Slug's image, docs/14): the program ROM and the BIOS as make_m3_data.py part 0 packs
+    //them, read through its page table (part 1); the boot block and the window by byte offset / cart address
+    bool packed = false;
+    u32 romOff = 0, tableOff = 0, spillOff = 0, bootOff = ~0u, windowAddr = 0;   //(windowAddr 0: the bank `window`)
+    u32 protocol = 2;                                  //3: the window is 0x38000 bytes (docs/14)
+    u8  wram[0x10000], pal[2][0x2000], nv[0x10000];
+    u16 vram[0x8800], snapVram[3][0x8800];
+    u8  snapPal2[3][0x2000];
+    u32 latest = 0, taken = 1, snapFrame[3] = {0, 0, 0}, snapSpr[3] = {0, 0, 0}, pokeAddr = 0;
+    //three frame buffers (neo_cart.sv r18, 10 Nov 2026): a go copies into the one that is neither the SH2s' (taken) nor
+    //the latest; the window's two slots show a physical buffer each (slotBuf), a take puts the latest into the slot the
+    //SH2s are not reading and answers that slot. ARES_NEO68K_BUFFERS=2: r17's two (a copy into ~taken, the slot = it)
+    u32 slot = 1, slotBuf[2] = {0, 1};
+    auto buffers() -> u32 { static u32 n = 0; if(!n) { auto e = getenv("ARES_NEO68K_BUFFERS"); n = e && atoi(e) == 2 ? 2 : 3; } return n; }
+    //the go's copy takes time, as neo_cart.sv's does (38,912 words, ~3 ms; console, Metal Slug's USB log 10 Nov 2026:
+    //a take during it was handed the buffer still being written). The words land in order over copyLen; latest
+    //changes when the copy ends; command 13 shows it (cst, bit 10). ARES_NEO68K_COPY_US=<us> (default 10300, the console's -
+    //README-CD32X.md, 29 Nov 2026; 0: instant)
+    u16 copyVram[0x8800]; u8 copyPal[0x2000];
+    bool copying = false; u32 copyBuf = 0, copyDone = 0; u64 copyStart = 0, copyLen = 0;
+    static constexpr u32 CopyWords = 0x8800 + 0x1000;
+    //the master SH2's cycles since power-on (monotonic). Was the active thread's clock(), which the scheduler rebases:
+    //a copy started before a rebase then never ended (28 Nov 2026: "now" below its start until the next go finished
+    //it - a 3 ms copy lasted a whole vblank, and a wait for it timed out at every picture)
+    auto clockNow() -> u64 { return m32x.shm.clockNow(); }
+    auto copyTo(u32 n) -> void {                      //the words up to n written into the buffer
+      for(; copyDone < n; copyDone++) {
+        u32 w = copyDone;
+        if(w < 0x8800) snapVram[copyBuf][w] = copyVram[w];
+        else { u32 i = (w - 0x8800) * 2; snapPal2[copyBuf][i] = copyPal[i]; snapPal2[copyBuf][i + 1] = copyPal[i + 1]; }
+      }
+    }
+    auto settle() -> void {                           //the copy as far as it has come by now
+      if(!copying) return;
+      u64 now = clockNow();
+      u64 el = now > copyStart ? now - copyStart : 0;
+      if(el >= copyLen) { copyTo(CopyWords); copying = false; latest = copyBuf; return; }
+      copyTo((u32)(el * CopyWords / copyLen));
+    }
+    bool boot = true, biosVectors = true, palBank = false, sramWritable = false, shadow = false, vramBank = false;
+    u16 vramPtr = 0, vramMod = 0, irqCtl = 0;
+    bool run = false, irqPending = false;
+    //(Metal Slug CD32X, 9 Nov 2026: as the console's core, fpga/rtl/neo_cart.sv - off until the key, command 7 with 3
+    // then command 7 with 0: until then every read of the window is the cart's PSRAM, as map_ssf's; and the core's
+    // state for the console diagnostic, commands 13-15)
+    bool on = false, key1 = false;
+    u8 dgGo = 0, dgDrop = 0;
+    u32 frames = 0, vblanks = 0, sprFrame = 0, animTimer = 0;
+    u8 p1 = 0xff, p2 = 0xff, status = 0xff, coin = 0x1f;
+    s32 soundLast = -1;
+    std::deque<u8> sound;
+
+    auto psram(u32 bank, u32 offset) -> n16 { return ed.ram[(bank << 18) + (offset >> 1)]; }
+    auto phys(u32 byteOffset) -> n16 { return ed.ram[(byteOffset >> 1) & 0x7fffff]; }
+    auto packedRead(u32 a) -> n16 {                 //a 68000 address through the page table (program ROM, BIOS)
+      u16 e = phys(tableOff + 2 * (a >> 16 & 0xff));
+      if(e == 0xffff) return 0xffff;
+      u32 base = e & 0x8000 ? spillOff : romOff;
+      return phys(base + ((e & 0x7fff) + (a >> 12 & 15)) * 4096 + (a & 0xffe));
+    }
+    auto rom16(u32 a) -> n16 {                      //the program ROM: P1 at 0x000000, P2 at 0x200000
+      if(packed) return packedRead(a);
+      if(a < 0x100000) return psram(progBank, a);
+      return psram(progBank, 0x100000 + (a & 0xfffff));
+    }
+    auto bios16(u32 a) -> n16 { return packed ? packedRead(0xc00000 | (a & 0x1ffff)) : psram(biosBank, a & 0x1ffff); }
+    auto boot16(u32 a) -> n16 { return bootOff != ~0u ? phys(bootOff + (a & 0xffffe)) : psram(bootBank, a & 0x7ffff); }
+    auto vecBios(u32 a) -> n16 { return a < 0x80 ? bios16(a) : rom16(a); }      //BIOS 0-0x7f, ROM 0x80-0x3ff
+    auto vecBiosRom(u32 a) -> n16 { return a < 0x80 ? rom16(a) : bios16(a); }   //ROM 0-0x7f, BIOS above
+
+    auto ioRead(u32 a) -> u8 {                       //ng_game.c ng_io_read, a byte
+      switch(a & 0xff00ff) {
+      case 0x300000: return p1;
+      case 0x300001: return 0xff;
+      case 0x300081: return 0xbf;
+      case 0x320000: if(soundLast == 1) { soundLast = -1; return 1; } return 0;
+      case 0x320001: return (coin & 0x3f) | ((vblanks >> 1) & 1) << 6;
+      case 0x340000: return p2;
+      case 0x380000: return status;
+      }
+      return 0xff;
+    }
+    auto lspcRead(u32 a) -> n16 {
+      switch(a & 6) {
+      case 0: case 2: { u32 i = (u32)vramBank * 0x8000 + (vramPtr >> 1); return i < 0x8800 ? vram[i] : (u16)0; }
+      case 4: return (u16)(vramMod >> 1);
+      default: return 0xf800 | (sprFrame & 7);
+      }
+    }
+    auto read(n1 upper, n1 lower, n24 address, n16 data = 0) -> n16 override {
+      u32 a = address;
+      switch(a >> 20) {
+      case 0x0: if(boot && a < 8) return boot16(a);
+                if(biosVectors && a < 0x400) return vecBios(a);
+                return rom16(a);
+      case 0x2: return rom16(a);
+      case 0x1: return wram[a & 0xffff] << 8 | wram[(a + 1) & 0xffff];
+      case 0x3:
+        if((a & 0xfe0000) == 0x3c0000) return lspcRead(a);
+        return ioRead(a) << 8 | ioRead(a + 1);
+      case 0x4: case 0x5: case 0x6: case 0x7: {
+        u8* p = pal[(a & 0x3fe000) == 0 ? palBank : 0];
+        return p[a & 0x1fff] << 8 | p[(a + 1) & 0x1fff];
+      }
+      case 0xc: if(biosVectors && (a & 0xfffff) < 0x400) return vecBiosRom(a & 0x3ff);
+                return bios16(a);
+      case 0xd: return nv[a & 0xffff] << 8 | nv[(a + 1) & 0xffff];
+      case 0xe: return boot16(a);
+      }
+      return 0xffff;
+    }
+    auto vramWrite(u32 reg, u16 v) -> void {
+      switch(reg & 14) {
+      case 0: vramPtr = v << 1; vramBank = v >> 15; break;
+      case 2: { u32 i = (u32)vramBank * 0x8000 + (vramPtr >> 1); if(i < 0x8800) vram[i] = v; vramPtr += vramMod; break; }
+      case 4: vramMod = v << 1; break;
+      case 6: irqCtl = v; break;
+      }
+    }
+    auto ioWrite8(u32 a, u8 v) -> void {
+      switch(a & 0xff0000) {
+      case 0x320000:
+        if(a & 1) break;
+        if(sound.size() < 256) sound.push_back(v);
+        soundLast = v;
+        break;
+      case 0x3a0000:
+        switch(a & 0x1f) {
+        case 0x01: shadow = 0; break;        case 0x11: shadow = 1; break;
+        case 0x03: biosVectors = 1; break;   case 0x13: biosVectors = 0; break;
+        case 0x0d: sramWritable = 0; break;  case 0x1d: sramWritable = 1; break;
+        case 0x0f: palBank = 1; break;       case 0x1f: palBank = 0; break;
+        }
+        break;
+      }
+    }
+    auto write(n1 upper, n1 lower, n24 address, n16 data) -> void override {
+      u32 a = address;
+      if((a & ~1u) == 0xeffffe) { boot = false; return; }
+      switch(a >> 20) {
+      case 0x1:
+        if(upper) wram[a & 0xffff] = data.byte(1);
+        if(lower) wram[(a + 1) & 0xffff] = data.byte(0);
+        return;
+      case 0x3:
+        if((a & 0xfe0000) == 0x3c0000) {
+          if(upper && lower) vramWrite(a, data);
+          else if(upper) vramWrite(a, data.byte(1) * 0x101);
+          return;
+        }
+        if(upper) ioWrite8(a, data.byte(1));
+        if(lower) ioWrite8(a + 1, data.byte(0));
+        return;
+      case 0x4: case 0x5: case 0x6: case 0x7:
+        if(upper) pal[palBank][a & 0x1fff] = data.byte(1);
+        if(lower) pal[palBank][(a + 1) & 0x1fff] = data.byte(0);
+        return;
+      case 0xd:
+        if(!sramWritable) return;
+        if(upper) nv[a & 0xffff] = data.byte(1);
+        if(lower) nv[(a + 1) & 0xffff] = data.byte(0);
+        return;
+      }
+    }
+    auto idle(u32 clocks) -> void override { ed.step(clocks); }
+    auto wait(u32 clocks) -> void override { ed.step(clocks); }
+
+    auto reset() -> void {
+      memory::fill<u8>(wram, sizeof wram, 0); memory::fill<u8>(nv, sizeof nv, 0);
+      memory::fill<u8>(&pal[0][0], sizeof pal, 0); memory::fill<u16>(vram, 0x8800, 0);
+      boot = true; biosVectors = true; palBank = false; sramWritable = false; shadow = false;
+      vramBank = false; vramPtr = 0; vramMod = 0; irqCtl = 0;
+      irqPending = false; frames = 0; vblanks = 0; sprFrame = 0; animTimer = 0; soundLast = -1; sound.clear();
+      copying = false; latest = 0;                   //(the core: the copier idle, latest 0)
+      M68000::power();
+      r.a[7] = read(1, 1, 0) << 16 | read(1, 1, 2);
+      r.pc   = read(1, 1, 4) << 16 | read(1, 1, 6);
+      prefetch(); prefetch();
+    }
+    bool resetPending = true;                         //(the reset runs on the cart's own thread: main())
+    auto main() -> void {
+      if(resetPending) { resetPending = false; reset(); dgGo = 0; dgDrop = 0; }
+      if(!run) return ed.step(64);
+      if(irqPending && r.i < 1) { irqPending = false; return interrupt(Vector::Level1, 1); }
+      instructions++;
+      instruction();
+    }
+    u32 instructions = 0;
+    auto go() -> void {                               //the frame: copied for the SH2s, then the vblank
+      dgGo++;
+      if(boot || !run) { dgDrop++; return; }          //(still booting: the machine is not there yet)
+      if(auto f = getenv("ARES_NEO68K_DUMP")) {        //<file>: the work RAM at the first 64 vblanks, 64 KB each
+        static FILE* fp; static u32 n; if(!fp) fp = fopen(f, "wb");
+        if(fp && n++ < 64) { fwrite(wram, 1, 0x10000, fp); fflush(fp); }
+      }
+      if(getenv("ARES_NEO_TRACE")) { static u32 n; if(n++ < 14) print("[neo68k] go ", frames, ": ", instructions, " instructions since, pc ", hex(r.pc, 6L), " i ", (u32)r.i, " stop ", (u32)r.stop, " pending ", (u32)irqPending, " clock ", ed.cartridge->clock(), "\n"); instructions = 0; }
+      //ARES_NEO68K_CRCS=<game.crcs> (the port's PC build, host_game --crcs: the same start, the same answers to the
+      //I/O ports): each vblank's VRAM (the part the 32X keeps) against it, in order
+      if(auto f = getenv("ARES_NEO68K_CRCS")) {
+        static std::vector<u8> d; static u32 v, bad, good;
+        if(d.empty()) d = nall::file::read(f);
+        if(8 * v + 8 <= d.size()) {
+          u8 vb[0x6a40 * 2]; u32 k = 0;
+          static const u32 from[3] = {0, 0x7000, 0x8000}, to[3] = {0x5f40, 0x7500, 0x8600};
+          for(u32 r : range(3)) for(u32 w = from[r]; w < to[r]; w++) { vb[k++] = vram[w] >> 8; vb[k++] = vram[w]; }
+          u32 cv = Hash::CRC32({vb, k}).value();
+          u32 want = d[8 * v + 4] | d[8 * v + 5] << 8 | d[8 * v + 6] << 16 | (u32)d[8 * v + 7] << 24;
+          if(cv == want) { if(++good % 300 == 0) print("[neo68k] vblank ", v, ": the VRAM as the PC build's (", good, " so far)\n"); }
+          else if(bad++ < 10) {
+            s32 at = -1;
+            for(u32 j = 0; 8 * j + 8 <= d.size() && j < v + 400; j++)
+              if((d[8 * j + 4] | d[8 * j + 5] << 8 | d[8 * j + 6] << 16 | (u32)d[8 * j + 7] << 24) == cv) { at = j; break; }
+            print("[neo68k] vblank ", v, ": the VRAM differs from the PC build's (it is the PC's vblank ", at, ")\n");
+          }
+          v++;
+        }
+      }
+      //ARES_NEO68K_CHECK=<run.lock> (ms_record --lock, the state the boot block was made from): each vblank's work
+      //RAM, VRAM and palette against FBNeo's frame ends, in order (a check of the model, not of the game)
+      if(auto lock = getenv("ARES_NEO68K_CHECK")) {
+        static std::vector<std::array<u32, 4>> ends; static u32 next, bad;
+        if(ends.empty()) {
+          auto d = nall::file::read(lock);
+          u32 p = 38 * 4 + 0x10000 + 0x11000 + 0x4000 + 0x10000 + 0x20000 + 0x400;
+          auto w = [&](u32 i) { return (u32)d[p + 4 * i] | d[p + 4 * i + 1] << 8 | d[p + 4 * i + 2] << 16 | (u32)d[p + 4 * i + 3] << 24; };
+          for(u32 i = 0; p + 4 * i < d.size(); ) {
+            u32 t = w(i);
+            if(t == 3) ends.push_back({w(i + 3), w(i + 4), w(i + 5), w(i + 6)});
+            i += t == 3 ? 7 : 5;
+          }
+          print("[neo68k] check: ", ends.size(), " frame ends from ", lock, "\n");
+        }
+        if(next < ends.size()) {
+          u8 vb[0x11000]; for(u32 i : range(0x8800)) { vb[2 * i] = vram[i] >> 8; vb[2 * i + 1] = vram[i]; }
+          u32 cr = Hash::CRC32({wram, 0x10000}).value(), cv = Hash::CRC32({vb, 0x11000}).value(), cp = Hash::CRC32({pal[palBank], 0x2000}).value();
+          auto& e = ends[next++];
+          bool same = cr == e[1] && cv == e[2] && cp == e[3];
+          if(!same && bad++ < 10) print("[neo68k] frame ", e[0], ": ", cr != e[1] ? "work RAM " : "", cv != e[2] ? "VRAM " : "", cp != e[3] ? "palette " : "", "differ\n");
+          if(same && e[0] % 60 == 0) print("[neo68k] frame ", e[0], ": the same\n");
+        }
+      }
+      settle();
+      if(copying) { copyTo(CopyWords); copying = false; latest = copyBuf; }   //(a go during a copy: the core starts the
+                                                                              // next when it ends - here at once)
+      u32 b = taken ^ 1;                              //the buffer the SH2s are not drawing from (r17)
+      if(buffers() == 3) {                            //r18: neither theirs nor the latest - nor, if two are free, the
+        b = 3;                                        // one the other slot shows
+        for(u32 p : range(3)) if(p != taken && p != latest && p != slotBuf[slot ^ 1]) { b = p; break; }
+        if(b == 3) for(u32 p : range(3)) if(p != taken && p != latest) { b = p; break; }
+      }
+      static s64 us = -1;
+      if(us < 0) { auto e = getenv("ARES_NEO68K_COPY_US"); us = e ? atoi(e) : 10300; }
+      snapFrame[b] = frames; snapSpr[b] = sprFrame;
+      if(us == 0) {
+        memory::copy<u16>(snapVram[b], vram, 0x8800);
+        memory::copy<u8>(snapPal2[b], pal[palBank], 0x2000);
+        latest = b;
+      } else {                                        //the state at the go (the core's writes wait meanwhile), landing
+        memory::copy<u16>(copyVram, vram, 0x8800);    // word by word
+        memory::copy<u8>(copyPal, pal[palBank], 0x2000);
+        copying = true; copyBuf = b; copyDone = 0; copyStart = clockNow(); copyLen = 23'011'360ull * (u64)us / 1'000'000;
+      }
+      if(!(irqCtl & 8) && animTimer++ >= (u32)(irqCtl >> 8)) { animTimer = 0; sprFrame++; }
+      vblanks++; frames++;
+      irqPending = true;
+    }
+    //a read of the SH2s' window (o: the offset in the bank)
+    auto windowRead(u32 o) -> n16 {
+      if(getenv("ARES_NEO_TRACE")) { static u32 n; if(n++ < 40) print("[neo68k] window read ", hex(o, 5L), " run ", (u32)run, " pc ", hex(r.pc, 6L), "\n"); }
+      settle();
+      if(o < 0x26000) {
+        u32 b = o >= 0x13000, i = o - 0x13000 * b;
+        b = buffers() == 3 ? slotBuf[b] : b;
+        if(i < 0x11000) return snapVram[b][i >> 1];
+        i -= 0x11000; return snapPal2[b][i] << 8 | snapPal2[b][i + 1];
+      }
+      u32 ramAt = protocol == 3 ? 0x26000 : 0x30000, cmdAt = protocol == 3 ? 0x36000 : 0x40000;
+      if(o >= ramAt && o < ramAt + 0x10000) { u32 i = o - ramAt; return wram[i] << 8 | wram[(i + 1) & 0xffff]; }
+      if(o >= cmdAt && o < (protocol == 3 ? 0x38000u : 0x80000u)) {
+        u32 k = (o - cmdAt) >> 1, cmd = protocol == 3 ? k >> 8 : k >> 12, val = protocol == 3 ? k & 0xff : k & 0xfff;
+        switch(cmd) {
+        case 0: return (u16)(frames & 0x7fff) | (latest & 1) << 15;
+        case 1: p1 = val; return 0;
+        case 2: p2 = val; return 0;
+        case 3: status = val; return 0;
+        case 4: coin = val; return 0;
+        case 5: go(); return (u16)frames;
+        case 6: if(sound.empty()) return 0; { u8 c = sound.front(); sound.pop_front(); return 0x8000 | c; }
+        case 7: if(val & 2) resetPending = true; run = val & 1; return 0;
+        case 8: pokeAddr = protocol == 3 ? (pokeAddr & 0xff00) | val : (pokeAddr & 0xf000) | val; return 0;
+        case 9: pokeAddr = protocol == 3 ? (pokeAddr & 0x00ff) | val << 8 : (pokeAddr & 0x0fff) | (val & 0xf) << 12; return 0;
+        case 10: wram[pokeAddr & 0xffff] = val; return 0;
+        case 11:
+          if(buffers() == 2) { taken = latest; return (u16)(taken | (snapFrame[taken] & 0x7fff) << 1); }
+          taken = latest; slot ^= 1; slotBuf[slot] = latest;
+          return (u16)(slot | (snapFrame[taken] & 0x7fff) << 1);
+        case 12: return (u16)(snapSpr[taken] & 0xff);   // the sprite auto-animation counter, as the taken buffer saw it
+        //the console diagnostic (neo_cart.sv): 13 the state - the loader at RUN (4) once the reset ran, the copier and the
+        //memory engine idle, run, boot_ok, irq pending, the boot flag, 1; 14 the gos taken / dropped since the reset;
+        //15 the core's address, bits 23-8 (the model: its PC)
+        case 13: return (u16)((resetPending ? 1 : 4) << 13 | (u32)copying << 10 | (u32)run << 5 | (u32)!resetPending << 4 | (u32)irqPending << 3 | (u32)boot << 2 | 1);
+        case 14: return (u16)(dgGo << 8 | dgDrop);
+        case 15: return (u16)(r.pc >> 8);
+        }
+      }
+      return 0xffff;
+    }
+  };
+  maybe<Neo68k&> neoRef;
+  std::unique_ptr<Neo68k> neo;
+
   struct RbfKnown { const char* sha256; const char* name; const char* model; };
   static constexpr RbfKnown rbfKnown[] = {
     //DevilutionCD32X FX step 10 (FX_14.md section 7, 22 Dec 2026): the sound core's kit 2 (the interpolation filter)
@@ -111,6 +475,13 @@ struct EverDrivePro : Interface {
     {"bdac3f4c9569421563b2cf02e03b45157443d2866f08d0b6865be5a88f1ce1c4", "DevilutionX_32X_SDFX DVFX42 (step 12 + the store: 256 KB of the SRAM the SH2s write a byte a read; step 13)", "dvfx5"},
     {"3ed9c6df7a8ccb4fc1660cfd9b1d8391e95e1093579e37fcf312a9b0c216fab4", "DevilutionCD32X FX DVFX22 (renderer + sound core kit 3: the music stream; step 11)", "dvfx3"},
     {"a38eafb45c4a21c61de08d46db4ea6cbfc4308a8dbad04abe038dae2b03c53f6", "DevilutionCD32X FX DVFX12c (renderer + sound effects, kit 2)", "dvfx2"},
+    //the DOOM32X_SDFX / OpenLara32X_SDFX sound core (fpga/doomsfx; the built files: MicroNut99/SDCard-DeepStorage rbf/),
+    //the owner's Quartus builds: kit 3 (DOOM V11-V15), kit 4 (OpenLara V3), kit 5 (DOOM V17), kit 6 (DOOM V18 / V19,
+    //OpenLara V4). One model, at kit 6: it plays what the older kits play, and says kit 6 to the game
+    {"feb7d9f9179366bbfb7c1fdfd6db99ece0812e72059d299e6997b0ba10878ff4", "the DOOM32X_SDFX sound core, kit 3 (mono music)", "doomsfx"},
+    {"1c63156d043a3ce863e36defc320469e926709f63f8fcbb903e8599ee7e9f7b7", "the DOOM32X_SDFX sound core, kit 4 (stereo music)", "doomsfx"},
+    {"3ace00742d98dd52fb7c3c52e953ec87a93bc679358534743595bf7f0efe0ae3", "the DOOM32X_SDFX sound core, kit 5 (the music streamed)", "doomsfx"},
+    {"8e8b3fa6978d98002399b319a649a8d30595c5281f6554931d058a1daa821e7c", "the DOOM32X_SDFX sound core, kit 6 (the music streamed at 44,100 Hz)", "doomsfx"},
     //DevilutionCD32X FX step 9 (FX_14.md, the owner's Quartus 25.1 Lite, 21 Dec 2026): the renderer and the sound core
     {"759c58ed126139663f25134892d238a92c503ad4d0a68c1797bc6620a7428ec1", "DevilutionCD32X FX DVFX12 (renderer + sound effects)", "dvfx2"},
     //krikzz/mega-ed-pub 7064f45, fpga/fpga_pro/*/output_files/mega-pro.rbf (MIT); map_ssf also built
@@ -191,15 +562,25 @@ struct EverDrivePro : Interface {
     {"5c555d4d8d476867583cf72b9bc73684c74438ee741518cc19feb84c362f2ab0", "R-Type Leo core 0x0209's M92 core", "m92"},
     {"61592cad688d8d1b5cbe7a3a7c94228c5c666c4247c84919f56db94df760ca2a", "Super Turrican 2 32X MD+FX st2fit2 (fit 11)", "st2"},
     {"31b39ee4fc3cbc3389fc8777d36164f1bd4a80dd8f81eedd4599c264f0121886", "Super Turrican 2 32X MD+FX st2fit3 seed 2 (fit 12)", "st3"},
+    //Road Rash CD32X (MicroNut99/RoadRash32X_CD32X fpga/rrfx), built by the owner with Quartus: 23 Nov 2026 (v199-v203), 28 Nov (v204 on: register 25 bit 7, the lines' checks)
+    {"e953ff5d71497e6fbe4dac57c74f11e26ad1f3247a7adbbc2bc33eb493b199ec", "Road Rash CD32X's renderer, 23 Nov 2026", "rrfx"},
+    {"fa192e40e313afdef331287b9364695c0d23d06ae8b5627606992b4ec90c90b3", "Road Rash CD32X's renderer, 28 Nov 2026 (the lines' checks)", "rrfx"},
+    //build 12 (Tomba_CD32X docs/15-16, 23 Nov 2026): the PS1's CPU in the engine (tmips), the model unit gone (rbf md5 6aedb692;
+    //its op 8 latches the GTE register addressed before - 'tomba12' models that, 'tomba12b' the source's C_GR1)
+    {"d53a4968ae24ee5cee7b7f3d42cf22f53aedfcc3702a5ab3f732fabe37323e3b", "Tomba CD32X engine build 12", "tomba12"},
+    //MicroNut99/JumpingFlash_CD32X fpga/jfgeo (map_ssf + the cart geometry engine) at 4afaa87, Quartus 25.1std
+    //Lite on the owner's PC, 7 Nov 2026 (a rebuild of other sources needs its "jfgeo" sidecar)
+    {"aeaddfec1c2dfa70d7ea523450d6f796c0142cecabb441a895a6d10d83ba31d0", "Jumping Flash CD32X core (SSF + geometry engine)", "jfgeo"},
   };
   static constexpr const char* rbfModels[] = {"ssf", "dracx", "gotx", "ordbg", "orfx", "cartfx-hur", "cartfx-oj", "cartfx-stx",
                                                "cartfx-hur8", "cartfx-oj8", "cartfx-stx8",
-                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx", "dvfx", "dvfx2", "dvfx3", "dvfx4", "dvfx5"};    //the models this board has (more as cores are added)
+                                               "cartfx-hur-v22", "cartfx-oj-v22", "cartfx-stx-v22", "shfx", "m92", "tomba", "tomba11", "mmx", "mmx5", "mmx7", "mmx8", "mmx9", "st2", "st3", "st4", "sapx", "dvfx", "dvfx2", "dvfx3", "dvfx4", "dvfx5", "doomsfx", "neo68k", "rrfx", "tomba12", "tomba12b", "jfgeo"};    //the models this board has (more as cores are added)
 
   auto identifyRbf() -> void {
     rbfModel = "";
     auto fp = pak->read("mega-pro.rbf");
     if(!fp) return;
+    if(x7) { print("[EverDrive X7] mega-pro.rbf ignored: the X7 loads no FPGA configuration from its card\n"); return; }
     if(auto e = getenv("ARES_RBF"); e && string{e} == "0") { print("[EverDrive PRO] mega-pro.rbf ignored (ARES_RBF=0)\n"); return; }
     std::vector<u8> data(fp->size());
     fp->read({data.data(), data.size()});
@@ -210,7 +591,12 @@ struct EverDrivePro : Interface {
       string line;
       for(u32 n : range(side->size())) { char c = side->read(); if(c == '\n' || c == '\r') break; line.append(c); }
       line.strip();
-      if(line) { model = line; if(!name) name = {"our own configuration (", line, ")"}; }
+      if(line) {
+        auto parts = nall::split(line, " ");
+        model = parts.size() ? parts[0] : line;
+        rbfParams = line;
+        if(!name) name = {"our own configuration (", line, ")"};
+      }
     }
     bool known = false;
     for(auto m : rbfModels) if(model == m) known = true;
@@ -231,6 +617,17 @@ struct EverDrivePro : Interface {
   //its FPGA was proven against (board/dracx: the cart's C models, equal to Mednafen from power-on): the cart's thread
   //runs it at the PC Engine's master clock, and an access to those banks brings it to the accessing CPU's time first.
   //Not modelled: the engine's holds of the master clock for its own memories (no time in the game's), the save state.
+  //Road Rash CD32X's renderer core (MicroNut99/RoadRash32X_CD32X fpga/rrfx; rrfx/rrfx_board.h): map_ssf with a renderer
+  //that answers cart 0x380000-0x3DFFFF once its key is read and reads the game's data from both PSRAMs.
+  bool rrfx = false;                        //rbfModel == "rrfx"
+  RrFx rfx;
+  u32 rrV = 0; u64 rrLines = 0;             //the model's time: the VDP's lines counted (63.6 us each, NTSC)
+  auto rrNowUs() -> u64 {
+    u32 v = vdp.vcounter();
+    u32 d = v >= rrV ? v - rrV : v + vdp.frameHeight() - rrV;   //(until 13 Nov a gap over 100 lines counted as one: the core looked slow after every wait for the refresh)
+    rrLines += d; rrV = v;
+    return rrLines * 63556 / 1000;
+  }
   bool dracx = false;                       //rbfModel == "dracx"
   //OutRun CD32X's debug core (fpga/ordbg, ordbg_model.h): map_ssf and a recorder answering cart 0x3E0000-0x3EFFFF
   bool ordbg = false;                       //rbfModel == "ordbg"
@@ -238,6 +635,16 @@ struct EverDrivePro : Interface {
   //OutRun CD32X's renderer core (fpga/orfx, orfx/orfx_board.h): the debug core above plus the renderer answering cart
   //0x380000-0x3DFFFF once its key is read
   bool orfx = false;                        //rbfModel == "orfx"
+  //DOOM CD32X's sound-effects core (MicroNut99/D32XR_CD32X fpga/doomsfx, branch sdcard): krikzz's map_ssf and, beside it,
+  //six voices from the second PSRAM. Console reads of cart 0x3FFC00 + 2b send the byte b, of 0x3FFE00 + 2k read status
+  //word k; the sound: the model (doomsfx/doomsfx.c, equal to the core sample for sample in Verilator), 44,100 Hz.
+  bool dmOn = false;                        //rbfModel == "doomsfx"
+  sfx_t* dm = nullptr;
+  std::vector<uint16_t> dmRing;             //(kit 5) the SRAM chip's words: the music's stream
+  std::vector<uint16_t> dmBank;             //the second PSRAM's words (cart 0x800000 on), as the MCU's copies leave them
+  Node::Audio::Stream dmStream;
+  f64 dmOwed = 0;
+  //(the MCU's copy into the PSRAM: edioBulk below, with DevilutionCD32X FX's - it fills both sound cores' banks)
   OrFx fx;
   //Super Hang-On CD32X FX (shfx/shfx_board.h): the arcade's main CPU and video on the cart, the sub's world at cart
   //0x160000-0x19FFFF, registers at 0x07F000, pictures at 0x300000; its ROMs packed from bank 16
@@ -305,6 +712,7 @@ struct EverDrivePro : Interface {
     u16 cfgHi = 0; u32 cfg[256] = {};       //the load port: FwState's words (cd_fw.h), 0xC0 / 0xC1 the two steps
     u32 lblHi = 0, lbl = 0;                 //the sector label, its high part, then the whole
     bool full = false; u32 have = 0;        //the spare holds sector `have`
+    u32 c1n = 0;                            //(DraculaX docs/197: sectors fetched from chip 1)
     u8 sec[2048] = {};
     u8 bram[2048] = {}; bool bramSet = false;   //(DraculaX docs/118) the backup RAM's port: written before the start
     u8 pad = 0;                             //the pad (Mednafen's order), before and after the start
@@ -388,11 +796,12 @@ struct EverDrivePro : Interface {
   static constexpr u32 SxBank = 26, SxScBank = 27, SxCardBank = 16;
   auto sxTrap(u32 kind, const string& what) -> void { coreTrap(TrapSapx, kind, what); }
 
-  auto frequency() -> u32 override { return shfx ? 6'293'700 : dracx || gotx || sapx || mxOn ? MasterClock : Interface::frequency(); }
+  auto frequency() -> u32 override { return neo ? 12'000'000 : shfx ? 6'293'700 : dracx || gotx || sapx || mxOn ? MasterClock : Interface::frequency(); }
 
   //the cart's thread: the machine to its own time, a few hundred master clocks at a time; while it waits for a
   //sector (dxm_waiting), its time stands still and only the thread's goes on
   auto main() -> void override {
+    if(neo) return neo->main();   //(neo68k: the Neo Geo's 68000 on the cart, Metal Slug CD32X)
     if(sapx) {
       if(!sx.on) return step(256);
       if(getenv("SAPX_TRACE")) { static u64 n; if(++n % 83'000 == 0) print("[sapx] machine frame ", sapx::sapm_frame(), " time ", (s64)sapx::sapm_now(), " drive next ", sapx::sapm_drive_next(), " waits ", sx.waits, " sectors ", sx.sectors, " missed ", sapx::sapm_missed(), " pad ", hex(sx.pad, 2L), "\n"); }
@@ -449,7 +858,9 @@ struct EverDrivePro : Interface {
     if(!dx.on) return step(256);
     if(getenv("DRACX_TRACE")) {   //(a line about every second of the cart's thread: the machine's state)
       static u64 n; if(++n % 83'000 == 0) print("[dracx] machine frame ", dxm_frame(), " time ", (s64)dxm_now(), " waiting ", dxm_waiting(),
-        " drive next ", dxm_drive_next(), " spare ", dx.full ? (s32)dx.have : -1, " missed ", dxm_missed(), "\n");
+        " drive next ", dxm_drive_next(), " spare ", dx.full ? (s32)dx.have : -1, " missed ", dxm_missed(),
+        " psg ctl ", hex(dxm_psg()[4], 2L), " ", hex(dxm_psg()[12], 2L), " ", hex(dxm_psg()[20], 2L), " ", hex(dxm_psg()[28], 2L), " ", hex(dxm_psg()[36], 2L), " ", hex(dxm_psg()[44], 2L),
+        " f0 ", hex(dxm_psg()[3] << 8 | dxm_psg()[2], 3L), " bal ", hex(dxm_psg()[49], 2L), " nz ", hex(dxm_psg()[39], 2L), " ", hex(dxm_psg()[47], 2L), " dda ", (u64)dxm_psg_dda(), "\n");   //(DraculaX docs/185)
     }
     s64 t0 = dxm_now(), t = dxm_run_until(t0 + 256);
     step(dxm_waiting() || t <= t0 ? 256 : (u32)(t - t0));
@@ -475,6 +886,11 @@ struct EverDrivePro : Interface {
   }
 
   //an access by the 68000 or an SH2: the machine brought to its time first
+  auto dxId() -> u32 {   //(DRACX_ID=<hex>: an older core's ID word for a test - below 0xd161 SELECT is not given, as step 60; DraculaX docs/192)
+    static u32 id = 0;
+    if(!id) { id = 0xd261; if(auto e = getenv("DRACX_ID")) { u32 v = (u32)strtoul(e, nullptr, 16); if(v) id = v; } }
+    return id;
+  }
   auto dxSync() -> void {
     if(cpu.active()) cpu.synchronize(*cartridge);
     else if(m32x.shm.active()) m32x.shm.synchronize(*cartridge);
@@ -505,6 +921,7 @@ struct EverDrivePro : Interface {
     std::vector<u8> bram;   //DRACX_BRAM=<file> (2 KB): the backup RAM at power-on, for a recording's replay (the cart: zeros)
     if(auto p = getenv("DRACX_BRAM")) if(FILE* f = fopen(p, "rb")) { bram.resize(2048); if(fread(bram.data(), 1, 2048, f) != 2048) bram.clear(); fclose(f); }
     if(bram.empty() && dx.bramSet) bram.assign(dx.bram, dx.bram + 2048);   //(docs/118: what the 68000 wrote to the port)
+    dxm_stamp_flag = dxId() == 0xd261;   //(DraculaX docs/200, step 61b: the stamps' bit 15 = written during the display)
     if(!dxm_power(dx.rom.data(), bram.empty() ? nullptr : bram.data(), (const s32*)dx.tab, dxSector, this)) {
       print("[EverDrive PRO] dracx: the disc's table from the load port was not taken\n"); return;
     }
@@ -515,11 +932,23 @@ struct EverDrivePro : Interface {
     print("[EverDrive PRO] dracx: the engine started (tracks ", dx.tab[0], "-", dx.tab[1], ", lead-out ", (s32)dx.tab[2], ")\n");
   }
 
+  static auto dxFeedLog(u32 lbl) -> void {   //(DRACX_FEEDLOG=<file>: the sectors fed, in order - written or fetched from chip 1)
+    if(auto p = getenv("DRACX_FEEDLOG")) { static FILE* f = fopen(p, "w"); if(f) { fprintf(f, "%u\n", (unsigned)lbl); fflush(f); } }
+  }
   //window 7's bank (docs/100 §2): what a read there does and answers (false: the bank's own memory answers)
   auto dxRead7(u32 off, n16& value) -> bool {
     if(off < 0x10000) { dx.lbl = dx.lblHi << 12 | (off >> 4 & 0xfff); dx.full = false; return false; }   //label, low
     if(off >= 0x10000 && off < 0x12000) { dx.lblHi = off >> 4 & 0x1ff; return false; }                  //label, high
-    if(off >= 0x48000 && off < 0x49000) { dx.pad = off >> 4; if(dx.on && dxMasks.empty()) dxm_pad_now(dx.pad); return false; }
+    if(off >= 0x20000 && off < 0x30000 && dxId() >= 0xd162 && dxId() < 0xd200) {   //(DraculaX docs/197, step 62: the chip-1 fetch - slot k at chip 1 +
+      //0x40000 + k x 2 KB, the launcher's file in banks 16-27; the core reads it into the spare itself in 0.26-0.46 ms,
+      //the model at once: the spare full with the label's sector, register word 2 bit 1 never seen)
+      u32 base = (16 << 18) + ((off >> 4 & 0xfff) + 128) * 1024;
+      for(u32 n : range(1024)) { n16 w = ram[base + n]; dx.sec[2 * n] = w >> 8; dx.sec[2 * n + 1] = w; }
+      dx.full = true; dx.have = dx.lbl; dx.c1n++; dxFeedLog(dx.lbl);
+      return false;
+    }
+    if(off >= 0x48000 && off < 0x49000) { dx.pad = off >> 4; if(dxId() < 0xd161) dx.pad &= ~4u;   //(step 60 and before: SELECT never given, map_ssf_dx's dx_btn)
+      if(dx.on && dxMasks.empty()) dxm_pad_now(dx.pad); return false; }
     if(off >= 0x40000 && off < 0x40100) {                                                                //the registers
       dxSync();
       if(off >> 1 == 0x40080 >> 1 && !dx.on && dx.armed) dxStart();   //(not before: the 32X's own boot reads the cart there)
@@ -528,7 +957,7 @@ struct EverDrivePro : Interface {
       if(off & 0x10) {   //(DraculaX docs/125, step 22: the console diagnostic's words - the model has no PC or edge count: 0)
         u32 k = off >> 1 & 7;
         value = k == 4 ? (n16)(dx.on ? dxm_frame() : 0) : k == 5 ? (n16)want : k == 6 ? (n16)((dx.armed ? 0x8000 : 0) | (dx.on ? 0x4000 : 0))
-              : k == 7 ? (n16)0xd122 : (n16)0;
+              : k == 7 ? (n16)dxId() : (n16)0;   //(the core's ID: step 61 - the CD unit's log, SELECT given; DraculaX docs/191)
         return true;
       }
       if(off & 8) value = (n16)a;                                               //word 4: CD-DA's play's start, 15-0
@@ -545,7 +974,7 @@ struct EverDrivePro : Interface {
       u32 b = off & 0x7fe;
       if(upper) dx.sec[b] = data >> 8;
       if(lower) { dx.sec[b + 1] = data; if(b == 0x7fe) { dx.full = true; dx.have = dx.lbl;
-        if(auto p = getenv("DRACX_FEEDLOG")) { static FILE* f = fopen(p, "w"); if(f) { fprintf(f, "%u\n", (unsigned)dx.lbl); fflush(f); } } } }   //(the sectors fed, in order: DraculaX docs/171)
+        dxFeedLog(dx.lbl); } }   //(the sectors fed, in order: DraculaX docs/171)
     } else if(off >= 0x50000 && off < 0x50800) {                                //the backup RAM (docs/118): bytes 2k, 2k + 1
       u8* b = dx.on ? dxm_bram() : dx.bram; u32 k = off & 0x7fe;
       if(upper) b[k] = data >> 8;
@@ -574,6 +1003,9 @@ struct EverDrivePro : Interface {
     else if(w < 0x600) value = dxm_colors()[w - 0x400] & 0x1ff;
     else if(w < 0x700) value = dxm_sat()[w - 0x600];
     else if(w < 0x705) value = dxm_snapshot()[w - 0x700];
+    else if(w == 0x705) value = dxm_cdlog_wp();                //(DraculaX docs/191: + 0x20e0a, the CD unit's log's write pointer)
+    else if(w >= 0x780 && w < 0x800) value = dxm_cdlog()[w & 0x7f];   //(+ 0x20f00-0x20fff: the log, 128 words)
+    else if(w >= 0xa00) value = dxm_psg()[w & 0x1ff];   //(DraculaX docs/185: + 0x21400-0x217ff, the PSG's registers kept for the 32X)
     else if(w >= 0x800) value = dxm_lines()[(w & 0xff) * 2 + (w >> 8 & 1)] & (w & 0x100 ? 0x1ff : 0x3ff);   //(docs/105: X, then Y, a line)
     else value = 0;
     return true;
@@ -1121,12 +1553,21 @@ struct EverDrivePro : Interface {
       else print("[edio TRAP] the SD card's copy to ", hex(addr, 7L), " (mapper io): this configuration takes nothing there\n");
       return;
     }
+    if((addr >> 23 & 3) == 2) {   //the MCU's 0x1000000: the SRAM chip (512 KB) - doomsfx kit 5's stream ring, not the PSRAM
+      if(!self.dmRing.empty()) for(u32 i : range(n)) {
+        u32 b = (addr + i) & 0x7ffff; uint16_t& w = self.dmRing[b >> 1];
+        if(b & 1) w = (uint16_t)((w & 0xff00) | d[i]); else w = (uint16_t)((w & 0x00ff) | d[i] << 8);
+      }
+      return;
+    }
     for(u32 i : range(n)) {
       u32 b = (addr + i) & 0xffffff; n16& w = self.ram[b >> 1];
       if(b & 1) w.byte(0) = d[i]; else w.byte(1) = d[i];
       if(!self.dvMem.empty()) self.dvMem[b] = d[i];
       if(b >= 0x800000 && !self.dsBank.empty()) self.dsBank[(b - 0x800000) >> 1] = (u16)w;
+      if(b >= 0x800000 && !self.dmBank.empty()) self.dmBank[(b - 0x800000) >> 1] = (u16)w;
     }
+    self.invalidate(addr & 0xffffff, n);
     if((addr & 0xffffff) + n > 0xe00000) print("[edio TRAP] the SD card's copy reached ", hex(addr + n, 6L), ": banks 28-31 are never used\n");
   }
   static auto edioNow(void* ctx) -> u64 { return ((EverDrivePro*)ctx)->cfxNow() / 1000; }
@@ -1362,11 +1803,29 @@ struct EverDrivePro : Interface {
   //console pass.
   bool tbOn = false;
   bool tbW3 = false;             //build 11 ('tomba11'): window 3's bank from the SH2 (docs/09)
+  //build 12 ('tomba12', Tomba_CD32X docs/15-16): the PS1's CPU in the engine (board/tomba/tmips.c, fpga/tmips.sv's
+  //instructions and clocks: in lockstep with Mednafen on 6,954,182 of the game's instructions through this model's
+  //command port, tools/cpu/tb_model.c). It runs to the time of each console access to the cart (tbCpu): nothing else
+  //sees it. The queue keeps its order; a word waits only for what the cart's would wait for - a GP0 word and DrawOTag
+  //for the drawing (tbBusy), any word for a ClearOTagR or a PS1 RAM word before it (tbCsBusy). Traps: a register
+  //written or the CPU set going while it runs (the cart ignores it). TOMBA_CPUTRACE=1: each stop, why and where.
+  bool tbB12 = false;
+  u64 tbCpuAt = 0;               //the CPU has run to this time (cfxNow(): nanoseconds)
+  u64 tbFlushEnd = 0;            //(build 12) the CPU empties its instruction cache until this time: not stopped, deaf
+  u64 tbCsBusy = 0;              //(build 12) a command still running (ClearOTagR, a PS1 RAM word) until this time
+  u64 tbStops = 0;
+  u64 tbStopAt = 0;
+  auto tbTrace() -> bool {   //TOMBA_CPUTRACE=1 (or =<seconds>: from then on)
+    static s64 from = [] { auto e = getenv("TOMBA_CPUTRACE"); return e ? (s64)atoi(e) : (s64)-1; }();
+    return from >= 0 && (from <= 1 || cfxNow() >= (u64)from * 1'000'000'000);
+  }
+  u64 tbRunClk = 0, tbStatAt = 0, tbStatStops = 0;   //(TOMBA_CPUSTAT)
   bool tbW3On = false;
   n5 tbW3Bank = 3;
   tomba_t tb = {};
   std::vector<uint16_t> tbSram;
   u16 tbQ[1024] = {};
+  u64 tbQt[1024] = {};           //(build 12) when each queued word came
   u32 tbQr = 0, tbQn = 0;
   u64 tbBusy = 0;                //busy until this time (cfxNow(): nanoseconds)
   bool tbSaid = false;
@@ -1380,13 +1839,60 @@ struct EverDrivePro : Interface {
   }
   auto tbReset() -> void {
     tb.psram_rd = &EverDrivePro::tbPsramRd; tb.psram_wr = &EverDrivePro::tbPsramWr; tb.sram = tbSram.data(); tb.ctx = this;
-    tomba_reset(&tb, TB_KEY1, tbW3 ? 0xC5 : TB_ID);
-    tbQr = tbQn = 0; tbBusy = 0; tbSaid = false; tbErrSaid = 0;
+    tomba_reset(&tb, TB_KEY1, tbB12 ? TB_ID12 : tbW3 ? 0xC5 : TB_ID);
+    tb.gte_lag = rbfModel == "tomba12";
+    tbQr = tbQn = 0; tbBusy = 0; tbSaid = false; tbErrSaid = 0; tbCpuAt = 0; tbCsBusy = 0; tbFlushEnd = 0; tbStops = 0;
     if(tbW3On) invalidate(3 << 19, 0x80000);
     tbW3On = false; tbW3Bank = 3;
   }
+  //(build 12) the CPU to time t
+  auto tbCpu(u64 t) -> void {
+    if(!tbB12 || !tb.on) return;
+    if(tb.cpu.stop) { if(t > tbCpuAt) tbCpuAt = t; return; }
+    if(t <= tbCpuAt + 20) return;
+    s64 clocks = (s64)((t - tbCpuAt) / 20), spent = tomba_cpu_run(&tb, clocks);
+    tbRunClk += (u64)spent;
+    if(getenv("TOMBA_CPUSTAT") && t >= tbStatAt + 1'000'000'000) {   //(each second: the CPU's share of it running, its stops)
+      if(tbStatAt) print("[tomba] the CPU ran ", tbRunClk * 100 / 50'000'000, "% of the last second, ", tbStops - tbStatStops, " stops\n");
+      tbStatAt = t; tbRunClk = 0; tbStatStops = tbStops;
+    }
+    tbCpuAt += (u64)(tb.cpu.stop ? spent : clocks) * 20;
+    if(tb.err & ~tbErrSaid & 2) { tbTrap(2, {"the CPU's MVMVA ", hex(tb.err_ins, 8L), " (matrix ", (tb.err_ins >> 17) & 3, ", vector ", (tb.err_ins >> 15) & 3,
+      ", translation ", (tb.err_ins >> 13) & 3, "): the cart's tgeo does it as RT x V0 + TR - not as the PS1"}); tbErrSaid |= 2; }
+    if(tb.cpu.stop) {
+      tbStops++;
+      tbStopAt = tbCpuAt;
+      if(tbTrace()) print("[tomba] the CPU stopped (why ", tb.cpu.why, ") at ", hex(tb.cpu.h_pc, 8L), " word ", hex(tb.cpu.h_ir, 8L),
+        " ea ", hex(tb.cpu.h_ea, 8L), ", ", tbCpuAt / 1000, " us\n");
+    }
+  }
   //a word into the engine at the time it takes it; it is busy for the word's estimate from then
   auto tbFeed(u16 w, u64 start) -> void {
+    if(tbB12) {
+      tbCpu(start);
+      bool was = tb.cpu.stop; u32 o = w & 0x7f;
+      if((w & 0x6000) == 0x4000 && !was && (o == 18 || (o == 19 && ((w >> 7) & 7) != 2 && ((w >> 7) & 7) < 4)))
+        tbTrap(3, {"op ", o, " (index ", (w >> 7) & 63, ") while the CPU runs: the cart ignores it - stop it first (op 19 index 2) and wait for status bit 3"});
+      //(tmips.sv S_FL: op 19 index 3 clears a tag a clock, 1,024 clocks; until it is back in S_H the status says "not
+      // stopped" and a register write, a go or another flush is lost)
+      if((w & 0x6000) == 0x4000 && start < tbFlushEnd && (o == 18 || (o == 19 && ((w >> 7) & 7) != 2 && ((w >> 7) & 7) < 4))) {
+        tbTrap(4, {"op ", o, " (index ", (w >> 7) & 63, ") while the CPU empties its instruction cache (20 us after op 19 index 3): the cart loses it - wait for status bit 3 after the flush"});
+        return;
+      }
+      if((w & 0x6000) == 0x4000 && o == 19 && ((w >> 7) & 7) == 3 && was) tbFlushEnd = start + 1026 * 20;
+      tomba_word(&tb, w);
+      if(tb.err & 4) { tb.err &= ~4; tbTrap(5, {"the CPU's register ", tb.err_ins, " read or written (op ", o, ") with a load into it in flight (a halt's stop: the load lands at the next instruction's decode) - the read is the old value, a write is lost; run one instruction first"}); }
+      if(was && !tb.cpu.stop) { tbCpuAt = start; if(tbTrace()) print("[tomba]   on after ", (start - tbStopAt) / 1000, " us\n"); }
+      u64 clocks = tb.est * tbPercent() / 100;
+      if(tomba_waits(w)) tbBusy = start + clocks * 20;
+      else if((w & 0x6000) == 0x4000 && (o == 12 || o == 20 || o == 21)) tbCsBusy = start + clocks * 20;
+      if(getenv("TOMBA_TRACE") && (w & 0x607f) == 0x400d)
+        print("[tomba] DrawOTag: ", tb.nodes, " nodes, ", clocks / 50, " us from ", start / 1000, " us\n");
+      if(tb.err & ~tbErrSaid & 1) tbTrap(1, {"a DrawOTag walked past 1,000,000 nodes: an ordering table that never ends (bit 23 of a link) - the cart would stay busy for ever"});
+      if(tb.err & ~tbErrSaid & 2) tbTrap(2, {"an MVMVA the cart does not do as the PS1: its matrix is RT only, its vector TR only, V1 / V2 read as V0 (tgeo.sv)"});
+      tbErrSaid |= tb.err; tb.err = 0;
+      return;
+    }
     tomba_word(&tb, w);
     u64 clocks = tb.est * tbPercent() / 100;
     tbBusy = start + clocks * 20;   //(50 MHz)
@@ -1398,6 +1904,16 @@ struct EverDrivePro : Interface {
     tbErrSaid |= tb.err; tb.err = 0;
   }
   auto tbDrain(u64 now) -> void {
+    if(tbB12) {   //(in order; a word waits only for what it needs)
+      while(tbQn) {
+        u16 w = tbQ[tbQr];
+        u64 at = max(max(tbCsBusy, tbQt[tbQr]), tomba_waits(w) ? tbBusy : (u64)0);
+        if(at > now) break;
+        tbQr = (tbQr + 1) & 1023; tbQn--;
+        tbFeed(w, at);
+      }
+      return;
+    }
     while(tbQn && tbBusy <= now) {
       u16 w = tbQ[tbQr]; tbQr = (tbQr + 1) & 1023; tbQn--;
       tbFeed(w, tbBusy);
@@ -1415,9 +1931,19 @@ struct EverDrivePro : Interface {
     }
     u64 now = cfxNow();
     tbDrain(now);
+    tbCpu(now);
     if(a < TB_CMD_BASE) { tomba_read(&tb, a, &v); value = v; return true; }   //the shown picture's window
     u16 w = (a - TB_CMD_BASE) >> 1;
-    if(tomba_queued(w)) {
+    if(tbB12 && tomba_queued(w)) {
+      if(!tbQn && tbCsBusy <= now && (!tomba_waits(w) || tbBusy <= now)) tbFeed(w, now);
+      else if(tbQn == 1024) { tb.lost++; tbTrap(0, {"a word lost: the cart's queue was full (1,024 words) - wait while the status says FULL (bit 1)"}); }
+      else { tbQ[(tbQr + tbQn) & 1023] = w; tbQt[(tbQr + tbQn) & 1023] = now; tbQn++; }
+    } else if(tbB12 && w == 4) {   //(build 12's diagnostic word 4: the queue, a command running, the CPU stopped, the walk)
+      tomba_read(&tb, a, &v);
+      if(now < tbFlushEnd) v &= ~0x1000;
+      value = (u16)(v | (tbQn ? 1 : 0) | (tbCsBusy > now ? 2 : 0) | (tbBusy > now ? 0x8000 : 0));
+      return true;
+    } else if(tomba_queued(w)) {
       if(!tbQn && tbBusy <= now) tbFeed(w, now);
       else if(tbQn == 1024) { tb.lost++; tbTrap(0, {"a word lost: the cart's queue was full (1,024 words) - wait while the status says FULL (bit 1)"}); }
       else { tbQ[(tbQr + tbQn) & 1023] = w; tbQn++; }
@@ -1427,13 +1953,70 @@ struct EverDrivePro : Interface {
       if(on != tbW3On || (on && b != tbW3Bank)) { tbW3On = on; tbW3Bank = b; invalidate(3 << 19, 0x80000); }
     }
     v = tomba_status(&tb);
-    if(tbQn || tbBusy > now) v |= TB_ST_BUSY;
+    if(tbB12 && now < tbFlushEnd) v &= ~8;   //(not stopped while it flushes)
+    if(tbQn || tbBusy > now || (tbB12 && tbCsBusy > now)) v |= TB_ST_BUSY;
     if(tbQn >= 768) v |= TB_ST_FULL;
     value = v;
     return true;
   }
 
+  //the cart geometry engine (see JfGeo above)
+  boolean geoOn;
+  u16 geoParam[JFGEO_NPARAM] = {};
+  u32 geoIndex = 0;
+  u8 geoRam[0x40000] = {};       //the engine's SRAM as the window shows it: buffer 0 at 0, buffer 1 at 0x20000
+  u64 geoBusy = 0;               //Thread::clock units of engine time left
+  u64 geoLast = 0;               //the clock at the last access (the scheduler lowers all clocks now and then,
+                                 //so the time is counted in steps between accesses, a step back = none)
+  u8 geoFrames = 0;
+  static auto geoRead(void* ctx, u32 a) -> u16 {
+    auto self = (EverDrivePro*)ctx;
+    return self->ram[(a >> 1) & 0x7fffff];
+  }
+  auto geoNow() -> u64 {
+    if(!cpu.active()) return m32x.shm.active() ? m32x.shm.clock() : m32x.shs.clock();
+    return cpu.clock();
+  }
+  auto geoTick() -> void {
+    u64 now = geoNow();
+    if(now > geoLast) { u64 d = now - geoLast; geoBusy = geoBusy > d ? geoBusy - d : 0; }
+    geoLast = now;
+  }
+  auto geoStatus() -> n16 {
+    return (geoBusy ? 1 : 0) | geoFrames << 8;
+  }
+  auto geoAccess(u32 local) -> n16 {
+    geoTick();
+    if(local < 0x1c0000) {
+      u32 a = local - 0x180000;
+      return geoRam[a] << 8 | geoRam[a + 1];
+    }
+    if(local < 0x1e0000) {
+      if(geoIndex < JFGEO_NPARAM) geoParam[geoIndex++] = (local - 0x1c0000) >> 1;
+      return geoStatus();
+    }
+    if(local == 0x1e0000) { geoIndex = 0; return geoStatus(); }
+    if(local == 0x1e0002) {
+      JfGeo::JfGeoStats st;
+      u8* out = geoRam + (geoParam[15] & 1) * 0x20000;
+      JfGeo::jfgeo_frame(geoRead, this, geoParam, out, &st);
+      u64 clocks = (u64)st.mem_reads * 12 + (u64)st.mem_writes * 6 + (u64)st.vertices * 40 + (u64)st.triangles * 8;
+      geoBusy = (u64)((u128)Thread::Second * clocks / 50'000'000);
+      geoFrames++;
+      if(auto v = getenv("ARES_JFGEO_LOG"); v && v[0] == '1')
+        print("jfgeo: frame ", geoFrames, " objects ", st.drawn_objects, " vertices ", st.vertices,
+              " written ", st.written, " clocks ", clocks, "\n");
+      return geoStatus();
+    }
+    return geoStatus();
+  }
+
   auto load() -> void override {
+    x7 = pak->attribute("everdriveModel") == "x7";
+    sd.choose(x7 ? "x7" : "pro", pak->attribute("sdcard").data());
+    if(sd.kind == "medpro" && !sd.path.empty()) edio.sdRoot = sd.path;   //(the MCU's card: a folder)
+    if(sd.kind == "x7") sd.x7.load(sd.path);
+    if(x7 || sd.kind != "medpro") print("[EverDrive", x7 ? " X7" : " PRO", "] SD card controller: ", sd.kind.c_str(), sd.path.empty() ? "" : " - ", sd.path.c_str(), "\n");
     identifyRbf();
     cfxOn = rbfModel.beginsWith("cartfx-");
     if(cfxOn) {
@@ -1458,7 +2041,20 @@ struct EverDrivePro : Interface {
       print("[EverDrive PRO] ", rbfModel, ": DevilutionCD32X FX's sound core (the model", dsKit3 ? ", kit 3: the music stream" : ", as kit 2", ") beside the renderer\n");
     }
     edio.ctx = this; edio.bulk = &EverDrivePro::edioBulk; edio.nowUs = &EverDrivePro::edioNow;
+    dmOn = rbfModel == "doomsfx";
+    if(dmOn) {
+      if(!dm) dm = new sfx_t;
+      dmRing.assign(0x40000, 0);
+      dm->ring = dmRing.data();
+      sfx_reset(dm);
+      dmBank.assign(0x400000, 0);
+      dmStream = cartridge->node->append<Node::Audio::Stream>("DOOM SFX");
+      dmStream->setChannels(2);
+      dmStream->setFrequency(44100);
+      print("[EverDrive PRO] doomsfx: DOOM CD32X's sound core (the model)\n");
+    }
     dracx = rbfModel == "dracx";
+    rrfx = rbfModel == "rrfx";
     orfx = rbfModel == "orfx";
     ordbg = rbfModel == "ordbg" || orfx;
     gotx = rbfModel == "gotx";
@@ -1466,7 +2062,7 @@ struct EverDrivePro : Interface {
     shfx = rbfModel == "shfx";
     m92fx = rbfModel == "m92";
     if(m92fx) { mf.wordFn = [](void* c, u32 w) -> u16 { return (u16)((EverDrivePro*)c)->ram[w & 0x7fffff]; }; mf.wordCtx = this; }
-    tbOn = rbfModel == "tomba" || rbfModel == "tomba11";
+    tbOn = rbfModel == "tomba" || rbfModel == "tomba11" || rbfModel == "tomba12" || rbfModel == "tomba12b";
     mxOn = rbfModel == "mmx" || rbfModel == "mmx5" || rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3" || rbfModel == "st4";
     mxFit6 = rbfModel == "mmx" || rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3" || rbfModel == "st4";
     mxFit7 = rbfModel == "mmx7" || rbfModel == "mmx8" || rbfModel == "mmx9" || rbfModel == "st2" || rbfModel == "st3" || rbfModel == "st4";
@@ -1480,17 +2076,51 @@ struct EverDrivePro : Interface {
     mxCoarse = false;   //(fit 5, 'mmx5': no hold, reset or poke; register word 6 is its held-tick count)
     if(mxOn) mxPic.assign(3 * 57344, 0);
     tbW3 = rbfModel == "tomba11";
+    tbB12 = rbfModel == "tomba12" || rbfModel == "tomba12b";
     if(tbOn) {
       tbSram.resize(0x40000);
       for(u32 n : range(0x40000)) tbSram[n] = (u16)(n * 0x9e37 + 0x5a5a);
       tbReset();
+    }
+    neo.reset();
+    if(rbfModel == "neo68k") {
+      neo = std::make_unique<Neo68k>(*this);
+      for(auto& kv : nall::split(rbfParams, " ")) {
+        if(kv == "packed") { neo->packed = true; continue; }
+        auto p = nall::split(kv, "=");
+        if(p.size() != 2) continue;
+        u32 v = p[1].beginsWith("0x") ? (u32)p[1].slice(2).hex() : (u32)p[1].natural();
+        if(p[0] == "rom") { neo->romOff = v; continue; }
+        if(p[0] == "table") { neo->tableOff = v; continue; }
+        if(p[0] == "spill") { neo->spillOff = v; continue; }
+        if(p[0] == "boot" && v >= 32) { neo->bootOff = v; continue; }
+        if(p[0] == "window" && v >= 32) { neo->windowAddr = v; neo->protocol = 3; continue; }
+        if(v > 30) { print("[EverDrive PRO] neo68k: bank ", v, " for ", p[0], " refused (banks 0-30; never 31)\n"); continue; }
+        if(p[0] == "prog") neo->progBank = v;
+        if(p[0] == "bios") neo->biosBank = v;
+        if(p[0] == "boot") neo->bootBank = v;
+        if(p[0] == "window") neo->window = v;
+      }
+      if(neo->packed) print("[EverDrive PRO] neo68k: the packed program ROM at ", hex(neo->romOff), ", its table at ", hex(neo->tableOff),
+            ", the spill at ", hex(neo->spillOff), ", the boot block at ", hex(neo->bootOff), "\n");
+      else print("[EverDrive PRO] neo68k: program bank ", neo->progBank, ", BIOS bank ", neo->biosBank, ", boot bank ", neo->bootBank, "\n");
+      if(neo->windowAddr) print("[EverDrive PRO] neo68k: the SH2s' window at cart ", hex(neo->windowAddr), "-", hex(neo->windowAddr + 0x37fff), " (protocol 3)\n");
+      else print("[EverDrive PRO] neo68k: the SH2s' window: bank ", neo->window, "\n");
     }
     ram.allocate(16_MiB >> 1, 0xffff);
     //the EverDrive's RAM is not blank: it keeps whatever was there (other games, the menu).  A fixed
     //pattern instead of 0xffff, so a program that reads memory it never wrote shows it at once (an AND
     //with 0xffff hid the cartridge boot's Word RAM bug, 25 Oct 2026)
     for(u32 address : range(ram.size())) ram.write(address, (n16)(address * 0x9e37 + 0x5a5a));
+    rayPresent = getenv("ARES_RAYFX") && getenv("ARES_RAYFX")[0] == '1';
+    ray.cart = &EverDrivePro::rayCart; ray.ctx = this;
+    rfx_reset(&ray);
     ramCart = pak->attribute("ramcart").boolean();
+    //Jumping Flash's engine: on when the mega-pro.rbf beside the launcher is its core (a "jfgeo" sidecar,
+    //fpga/jfgeo/quartus/build_jfgeo.bat writes it), as on the console; ARES_JFGEO=1 / 0 forces it on / off
+    geoOn = rbfModel == "jfgeo";
+    if(auto v = getenv("ARES_JFGEO"); v && v[0]) geoOn = v[0] == '1';
+    if(geoOn) print("[EverDrive PRO] Jumping Flash cart geometry engine (jfgeo) in window 3\n");
     cdBoot  = ramCart && !pak->attribute("bootable").boolean();
     writeProtect = pak->attribute("writeProtect").boolean();
 
@@ -1501,7 +2131,14 @@ struct EverDrivePro : Interface {
       }
     }
 
-    mdp.load(cartridge->node, pak->attribute("mdpCue"));   //(a .cue beside the game: the EverDrive's OS turns MD+ on)
+    mdp.load(cartridge->node, x7 ? string{} : pak->attribute("mdpCue"));   //(a .cue beside the game: the EverDrive's OS turns MD+ on; not the X7)
+    if(x7 && ramCart) {   //(the X7: bank 31's upper 256 KB loses its odd bytes at a power-off - console, x7probe run 7A08)
+      u32 seed = 0x7a08;
+      for(u32 w = (SaveBank << 18) + 0x20000; w < (SaveBank + 1) << 18; w++) {
+        seed = seed * 1103515245 + 12345;
+        n16 v = ram[w]; v.byte(0) = (u8)(seed >> 16); ram.write(w, v);
+      }
+    }
     program.clear();
     if(auto fp = pak->read("program.rom")) {
       program.resize(min((u32)fp->size(), (u32)16_MiB));
@@ -1561,6 +2198,13 @@ struct EverDrivePro : Interface {
 
   auto read(n1 upper, n1 lower, n24 address, n16 data) -> n16 override {
     if(mdp.on) { n16 v; if(mdp.read((u32)(n22)address & ~1u, v)) return v; }   //(MD+ answers before the mapper)
+    if(dmOn) {
+      const u32 a = (u32)(n22)address & ~1u;
+      static int dslog = getenv("DOOMSFX_LOG") ? atoi(getenv("DOOMSFX_LOG")) : 0;
+      if(a >= 0x3ffc00 && dslog > 0) { dslog--; print("[doomsfx] ", cpu.active() ? "68000" : m32x.shm.active() ? "SH2 M" : "SH2 S", " read ", hex(a, 6L), " PC ", hex(cpu.active() ? 0u : (u32)(m32x.shm.active() ? m32x.shm.regs.PC : m32x.shs.regs.PC), 8L), "\n"); }
+      if(a >= 0x3ffc00 && a < 0x3ffe00) sfx_byte(dm, (u8)((a - 0x3ffc00) >> 1));   //(a command: map_ssf still answers)
+      else if(a >= 0x3ffe00) return (n16)sfx_status(dm, (int)((a >> 1) & 15));
+    }
     if(cells.on) {
       if(huc.pcLow) { spTrap(2, {"the PC Engine's CPU at $", hex(huc.pcAt, 4L), " at a frame's end (the I/O page) after having run above $2000"}); huc.pcLow = 0; }
       n22 local = address;
@@ -1644,7 +2288,27 @@ struct EverDrivePro : Interface {
         return d;
       }
     }
+    if(geoOn) { u32 local = (n22)address; if(local >= 0x180000 && local < 0x200000) return geoAccess(local & ~1u); }
     u32 word = offset(address) >> 1;
+    if(rayPresent && !cpu.active()) {  //an SH2 read the compositor answers (fpga-rayman)
+      uint16_t v;
+      if(rfx_read(&ray, (u32)(n22)address, &v)) return v;
+    }
+    if(neo) {                                         //the core's window (neo68k): a cart address range, or a bank
+      u32 local = (n22)address;
+      if(neo->windowAddr) {
+        if(local >= neo->windowAddr && local < neo->windowAddr + 0x38000) {
+          if(neo->on) return neo->windowRead(local - neo->windowAddr);
+          u32 o = local - neo->windowAddr;            //off: the key, and the read itself the cart's (map_ssf's)
+          if(o >= 0x36000) {
+            u32 k = (o - 0x36000) >> 1, cmd = k >> 8, val = k & 0xff;
+            if(neo->key1 && cmd == 7 && val == 0) { neo->on = true; neo->resetPending = true; neo->run = false; neo->key1 = false; }
+            else neo->key1 = cmd == 7 && val == 3;
+          }
+        }
+      }
+      else if(word >> 18 == neo->window) return neo->windowRead(word << 1 & 0x7ffff);
+    }
     if(huc.on && cells.live_ && word >> 18 >= 16 && word >> 18 <= 30) {   //(Sapphire docs/60: chip 1 the engine's once it runs)
       spTrap(0, {"the console read PSRAM chip 1 (bank ", word >> 18, ", +", hex((word & 0x3ffff) << 1, 5L), ") after the start: the engine's (the System Card, track 2) - read as 0xFFFF"});
       return 0xffff;
@@ -1656,6 +2320,10 @@ struct EverDrivePro : Interface {
         sxTrap(0, {"the console read PSRAM chip 1 (bank ", word >> 18, ", +", hex((word & 0x3ffff) << 1, 5L), ") after the start: on the cart the engine owns it (the card, the System Card) - read as 0xFFFF"});
         return 0xffff;
       }
+    }
+    if(rrfx) {
+      u32 local = (n22)address; u16 v;
+      if(rfx.read(local, v, rrNowUs(), m32x.stats.fbRead + m32x.stats.fbWrite + m32x.stats.sdramRead + m32x.stats.sdramWrite, [&](u32 a) -> u16 { return (u16)ram[a >> 1]; })) return v;
     }
     if(shfx) { u16 v; if(sh.read((u32)(n22)address & ~1u, v)) return v; }
     if(m92fx) { u16 v; u32 o = offset(address) & ~1u; if(mf.read(o >> 19, o & 0x7ffff, !cpu.active(), mfNow(), v)) return v; }
@@ -1824,10 +2492,21 @@ struct EverDrivePro : Interface {
     if(usb.period) { u16 v; if(usb.take(word, nowUs(), ram.size(), [&](u32 i) -> u16 { return (u16)ram[i]; }, v)) return v; }
     if(tbOn && !cpu.active() && (u32)(n22)address >= 0x3e0000) {   //(Tomba CD32X: the engine's window, once keyed)
       n16 v;
-      if(tbRead((u32)(n22)address, v)) return v;
+      if(tbRead((u32)(n22)address, v)) {
+        //(TOMBA_PORTLOG=file: every access the engine answers at 0x3F0000 on - time in ns, address, the word given -
+        // for tools/cpu/tb_port, which plays them into the Verilog)
+        static FILE* pl = [] { auto e = getenv("TOMBA_PORTLOG"); return e ? fopen(e, "w") : (FILE*)nullptr; }();
+        if(pl && ((u32)(n22)address & 0x3ffffe) >= 0x3f0000) fprintf(pl, "%llu %06x %04x\n", (unsigned long long)cfxNow(), (u32)(n22)address & 0x3ffffe, (u32)v);
+        return v;
+      }
     }
+    if(tbB12 && tb.on && !tb.cpu.stop) tbCpu(cfxNow());   //(build 12: the PS1's CPU writes the PSRAM the console reads)
     if(!cpu.active()) {  //an SH2 (the 68000 reads through Bus / the 32X wrapper on its own thread)
-      u64 now = m32x.shm.active() ? m32x.shm.clock() : m32x.shs.clock();
+      //(the thread clock plus the recompiler's cycles not yet stepped: a run of blocks steps at least 200 SH2
+      // cycles, ~8.7 us, at once - against a 1 us Window, cpu.clock() compared with the bare clock() missed)
+      auto& sh = m32x.shm.active() ? m32x.shm : m32x.shs;
+      bool rc = SH2::Accuracy::Recompiler && sh.recompiler.enabled;
+      u64 now = sh.clock() + (rc ? (u64)sh.regs.CCR * sh.scalar() : 0);
       sh2Word = word;
       sh2Clock = now;
       if(distLast && now + Window >= distFirst && now <= distLast + Window) {  //inside a burst
@@ -1850,12 +2529,23 @@ struct EverDrivePro : Interface {
       u32 n = (u32)dsOwed; dsOwed -= n;
       while(n--) { int16_t l, r; dvsfx_tick(ds, dsBank.data(), (uint32_t)dsBank.size(), &l, &r); dsStream->frame(l / 32768.0, r / 32768.0); }
     }
+    if(line && dmOn && dmStream) {   //(doomsfx: the frame's samples, the commands of the frame taken at their reads)
+      dmOwed += 44100.0 / (Region::PAL() ? 49.701 : 59.923);
+      u32 n = (u32)dmOwed; dmOwed -= n;
+      //the MCU has the SRAM chip for its copies: the core plays from its queue meanwhile. The frame's samples are made
+      //here all at once, so the frame's copies are taken as one stretch at its start (kit 6: a busy bit read once a
+      //frame kept the chip for the whole frame whenever a copy ran at that moment - samples held that the console's
+      //core, with 2 ms copies, never holds)
+      u32 busyN = (u32)(edio.sramUs * 441 / 10000); edio.sramUs = 0;
+      while(n--) { dm->ring_busy = busyN != 0; if(busyN) busyN--; int16_t l, r; sfx_tick(dm, dmBank.data(), (uint32_t)dmBank.size(), &l, &r); dmStream->frame(l / 32768.0, r / 32768.0); }
+    }
   }
 
   auto unload() -> void override {
     if(m92fx) mf.report();
     mdp.unload(cartridge->node);
     if(dsStream) { cartridge->node->remove(dsStream); dsStream.reset(); }
+    if(dmStream) { cartridge->node->remove(dmStream); dmStream.reset(); }
   }
 
   auto write(n1 upper, n1 lower, n24 address, n16 data) -> void override {
@@ -1939,15 +2629,31 @@ struct EverDrivePro : Interface {
   }
 
   EdioModel edio;
+  //RV as the 68000 has it (a Mega Drive without the 32X: no RV, the block answers)
+  auto rvSet() -> bool { return !Mega32X() || !m32x.io.adapterEnable || m32x.dreq.vram; }
+
   auto readIO(n1 upper, n1 lower, n24 address, n16 data) -> n16 override {
     { static int dbg = getenv("ARES_IO_LOG") ? 1 : 0; if(dbg && (address & 0xffff00) == 0xa13000) printf("[io] r %06x\n", (u32)address); }
-    if(address >= 0xa130d0 && address <= 0xa130df) return edio.readIO(address, data);   //(edio: the MCU's FIFO, edio.hpp)
+    if(sd.kind == "medpro" && address >= 0xa130d0 && address <= 0xa130df) return edio.readIO(address, data);   //(edio: the MCU's FIFO, edio.hpp)
+    if(sd.kind == "x7" && sd.x7.owns(address)) return x7 && !rvSet() ? data : sd.x7.readIO(address, data);   //(the X7: RV = 1 only)
+    if(x7 && address >= 0xa130f0 && address <= 0xa130ff && rvSet()) return 0x0000;   //(the X7: CTRL0-7 read 0000, console)
     return data;  //the mapper's registers are write-only
   }
 
   auto writeIO(n1 upper, n1 lower, n24 address, n16 data) -> void override {
     { static int dbg = getenv("ARES_IO_LOG") ? 1 : 0; if(dbg) printf("[io] w %06x %04x %d%d\n", (u32)address, (u32)data, (int)upper, (int)lower); }
-    if(address >= 0xa130d0 && address <= 0xa130df) { edio.writeIO(address, upper, lower, data); return; }
+    if(sd.kind == "medpro" && address >= 0xa130d0 && address <= 0xa130df) {
+      //(MD+ on: the console's MCU leaves the card's commands unread - SDCard-DeepStorage medpro section 4b, 21 Dec 2026.
+      // ares says so once and answers anyway; ARES_EDIO_MDP=1 does as the console: the bytes are dropped)
+      if(mdp.on && (address & 0xe) == 0) {
+        static bool said = false;
+        if(!said) { said = true; print("[edio TRAP] a byte to the MCU's FIFO with MD+ on: on the console the MCU never reads it (MD+ and the card exclude each other)\n"); }
+        static const bool asConsole = getenv("ARES_EDIO_MDP") && getenv("ARES_EDIO_MDP")[0] == '1';
+        if(asConsole) return;
+      }
+      edio.writeIO(address, upper, lower, data); return;
+    }
+    if(sd.kind == "x7" && sd.x7.owns(address)) { if(!x7 || rvSet()) sd.x7.writeIO(address, upper, lower, data); return; }
     if(address < 0xa130f0 || address > 0xa130ff) return;
     u32 n = address >> 1 & 7;
     if(ordbg) od.regWrite(n, data);
@@ -1995,6 +2701,7 @@ struct EverDrivePro : Interface {
 
   auto power(bool reset) -> void override {
     mdp.power();
+    if(sd.kind == "x7") sd.x7.power();
     if(cfxOn) cfxReset();   //(fpga-cartfx: off until the key)
     if(dvOn) dvReset();     //(dvfx: off until the key)
     if(tbOn) tbReset();     //(Tomba CD32X: off until the key)
@@ -2009,6 +2716,10 @@ struct EverDrivePro : Interface {
     cells.power();
     if(huc.on) { cells.liveFifo(huc.produced); if(getenv("ARES_HUC_VCHECK")) { cells.checkAt = huc.vramAt; cells.checkPic = huc.vramPic; } }
     if(mxOn) { mxStop(); mx = {}; }   //(mmx: off until the key again)
+    if(neo) { neo->run = false; neo->resetPending = true; neo->on = false; neo->key1 = false; }   //held until the key, then run (command 7)
+    if(neo) { neo->taken = 1; neo->slot = 1; neo->slotBuf[0] = 0; neo->slotBuf[1] = 1; neo->latest = 0; neo->copying = false; }
+    rfx.reset(reset);   //(rrfx: off until its key)
+    rfx_reset(&ray);
     for(u32 n : range(8)) bank[n] = n;
     mode32x = 0;
     led = 0;
@@ -2034,6 +2745,17 @@ struct EverDrivePro : Interface {
     s(distFirst);
     s(distLast);
     s(distData);
+    if(rayPresent) {  //the compositor's state (fpga-rayman)
+      s(ray.on); s(ray.key); s(ray.ncmd); s(ray.need); s(ray.cmd); s(ray.pic);
+      for(auto& row : ray.filled) s(row);
+      s(ray.bg); s(ray.bg_addr); s(ray.bg_w); s(ray.bg_v); s(ray.bg_n); s(ray.b_end); s(ray.b_f);
+    }
+    s(geoParam);
+    s(geoIndex);
+    s(geoRam);
+    s(geoBusy);
+    s(geoLast);
+    s(geoFrames);
     if(s.reading()) cartridge->cartOff = cartOff;
   }
 };

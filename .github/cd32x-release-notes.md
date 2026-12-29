@@ -1,3 +1,25 @@
+ares CD32X v1.20 - the DOOM32X_SDFX / OpenLara32X_SDFX sound core at kit 6: music streamed from the SD card (25 Dec 2026)
+
+- v1.20: **the Mega EverDrive PRO's sound core of DOOM32X_SDFX and OpenLara32X_SDFX at kit 6** (rbf model `doomsfx`; the built files and how to use them: MicroNut99/SDCard-DeepStorage `rbf/`): its music voice plays stereo files, a file from the start of the second chip, and **a track streamed through the cart's 512 KB SRAM chip** (the MCU's bulk copy to `0x1000000`, a ring the core reads through a queue of 128 words, not while the MCU has the chip) at 22,050 or **44,100 Hz**; status word 8 the ring's place, word 9 the samples held for an empty queue. The model is the C definition the RTL equals sample for sample in Verilator. **Its `mega-pro.rbf` of kit 3, 4, 5 and 6 are known by their SHA-256** (no `.ares` sidecar needed); one model serves them all and says kit 6 to the game.
+- v1.20: on the console (the owner's PRO, 25 Dec 2026) DOOM32X_SDFX V18 gave 19.0 ms a second to the 44,100 Hz stream where ares said 18, and OpenLara32X_SDFX V4 15-18 where ares said 14-16; the console held 29-30 samples at a track's start where ares holds none.
+- v1.20: the MCU's copies into the SRAM chip keep the core from the ring for their own time, taken at the start of the frame's samples (a busy bit read once a frame held samples the console never holds).
+- v1.20: `ARES_NO_DISC=1` (headless): the Sega CD attached with an empty tray; `ARES_SUBCMD_LOG=1`: the 68000's commands to the Sub-CPU.
+- A green run here is never a console pass.
+
+ares CD32X v1.19 - the X7's SD card as the console has it; DevilutionCD32X FX DVFX12c (22 Dec 2026)
+
+- v1.19: **the Mega EverDrive X7's SD card by the registers the console has** (krikzz's map, proven on the owner's X7, run 5D06): `0xA130E0` data (a write clocks a byte, a read gives it back), `0xA130E6` bit 0 the card not selected, bits 1 + 2 the 16-bit auto-read mode (the first read a dummy, the CRC taken by the mode) - in place of v1.18's guess at `0xA130E2`. The probe that passed on the console runs to its end in ares with the same data and sums. Writing (CMD24) is modelled, not yet run on a console.
+- v1.19: a 68000 read of `0x880000-0x9FFFFF` with RV = 1 never ends on the console: ares now says so (`[32X TRAP]` with the PC); `ARES_RV68K_TRAP=1` stops there (exit code 9).
+- v1.19: DevilutionCD32X FX DVFX12c: the sound core's kit 2 (the interpolation filter), its `mega-pro.rbf` known by its SHA-256.
+- A green run here is never a console pass.
+
+ares CD32X v1.18 - every branch in main; SD card controllers (22 Dec 2026)
+
+- v1.18: **the branches are in main**: DevilutionCD32X FX's renderer and sound core (`dvfx`, `dvfx2`) and DOOM CD32X's sound core (`doomsfx`) side by side, the MCU's bulk copy (FRD_MEM) feeding both; D32XR's MegaSD ID; Metal Slug CD32X's Neo Geo 68000 on the cart (`neo68k`, its frame copy, `ARES_EDIO_USB`); Road Rash CD32X's renderer (`rrfx`, both cores by SHA-256); Tomba CD32X engine build 12 (`tomba12`); DraculaX CD32X's later steps (`dracx` stamps, `ARES_32X_XOFF`, `ARES_32X_HIDE`, `DRACX_ID`); Rayman CD32X's compositor (`ARES_RAYFX=1`); Jumping Flash CD32X's geometry engine (`jfgeo`, by SHA-256 or `ARES_JFGEO=1`).
+- v1.18: **SD card controllers** ("deep SD card storage"): the cart model picks one - the Mega EverDrive PRO's MCU (`medpro`: a folder as the card) or the new **Mega EverDrive X7** model (`--ramcart-type x7`, desktop Options; its mapper as measured on the console, no MCU, no MD+, the I/O block with RV = 1 only, bank 31's save area lost at a power-off) with its card by SPI (`x7`: a card image, or a folder made into a FAT32 volume; the register map from the public notes - **unproven**). `--sdcard <folder|image>` / Options → *EverDrive SD card*; `ARES_SD_CONTROLLER` tries another; more carts as their probes run.
+- v1.18: the PRO's MCU with MD+ on: ares flags a card command (`[edio TRAP]`), `ARES_EDIO_MDP=1` leaves it unread as the console does.
+- A green run here is never a console pass.
+
 ares CD32X v1.17 - R-Type Leo 32X MD+FX and Gunforce2 32X MD+FX play (5 Dec 2026)
 
 - v1.17: **the M92 cart core plays the game** (EverDrive rbf model `m92`): with `m92host.dll` beside `ares.exe` (in this zip; Linux `bin/libm92host.so`) the board is no longer a replay - the Irem M92 runs (FBNeo's M92 driver with the cart's sound board, `tools/m92host`; FBNeo's licence, non-commercial: `m92host_FBNeo_license.txt`), from the kit's own `.32X` (no ROM set), at 60 frames a second of the console's time: the pad, player 2, the DIP switches, pause, reset, the pokes and the peek reach it; each frame is the cart writer's picture (numbered colours, the fixed palette past 255, packed past 35,840 runs); the sound commands go to the sound log (effects, MD+ music); the effects buffer (core 0x0218 / 0x0209) is read from the cart. The window answers as core 0x0219 (Gun Force II) or 0x0209 (R-Type Leo); `M92_VERSION=<hex>` another, `M92_LIVE=0` the replay.

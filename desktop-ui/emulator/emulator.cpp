@@ -262,6 +262,24 @@ auto Emulator::error(const string& text) -> void {
   program.error(text);
 }
 
+auto linkCableSide() -> u32 {
+  #ifdef CORE_MD
+  if(emulator && emulator->name.beginsWith("Mega ")) return ares::MegaDrive::linkCableSide();
+  #endif
+  return 0;
+}
+
+auto linkCableControls() -> bool {
+  if(!linkCableSide()) return false;
+  for(auto& port : emulator->ports) {
+    if(port.name != "Controller Port 2") continue;
+    for(auto& device : port.devices) {
+      for(auto& input : device.inputs) if(input.effectiveMapping().assigned()) return true;
+    }
+  }
+  return false;
+}
+
 auto Emulator::input(ares::Node::Input::Input input) -> void {
   //looking up inputs is very time-consuming; skip call if input was called too recently
   //note: allow rumble to be polled at full speed to prevent missed motor events
@@ -277,9 +295,13 @@ auto Emulator::input(ares::Node::Input::Input input) -> void {
 
   auto port = ares::Node::parent(device);
   if(!port) return;
-  
+
+  //the link cable's second window: its player holds the pad set up as Controller Port 2 (that port has the cable in it)
+  string portName = port->name();
+  if(portName == "Controller Port 1" && linkCableSide() == 2 && linkCableControls()) portName = "Controller Port 2";
+
   for(auto& inputPort : ports) {
-    if(inputPort.name != port->name()) continue;
+    if(inputPort.name != portName) continue;
     for(auto& inputDevice : inputPort.devices) {
       if(inputDevice.name != device->name()) continue;
       for(auto& inputNode : inputDevice.inputs) {

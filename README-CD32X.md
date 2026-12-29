@@ -1,5 +1,12 @@
 # ares CD32X
 
+> **New in v1.18 (22 Dec 2026):** every working branch merged into main; **SD card controllers** - the Mega EverDrive
+> PRO's MCU (a folder as the card) and the **Mega EverDrive X7** (Settings → Options → *Mega EverDrive X7*; its SD card
+> by SPI: a card image or a folder, from public notes, unproven on a console) - choose the card in Settings → Options →
+> *EverDrive SD card*, or `--ramcart-type x7 --sdcard <folder|image>` headless. See
+> [The SD card: controllers for deep storage](#the-sd-card-controllers-for-deep-storage-v118-22-dec-2026). The Linux
+> build (`ares-cd32x-linux-x64-cd32x-latest.tar.gz`) now comes with every update in `cd32x-latest`.
+
 ares v148 with a **RAM cart** for Sega CD + 32X ("CD32X") games: the cart that the
 Kobo / OpenLara / OpenJazz / Hurrican / SuperTux / OutRun / Sonic CD boot stacks copy
 the game into. Without it those discs stop at the boot splash in every emulator.
@@ -13,8 +20,9 @@ the game into. Without it those discs stop at the boot splash in every emulator.
    (US), `bios_CD_J.bin` (Japan) and `bios_CD_E.bin` (Europe): ares uses them by default.
    (Or set them in **Settings → Firmware → Mega CD**.) The 32X boot ROMs are built in.
 3. **Settings → Options → Mega Drive Settings**: `Mega CD 32X: RAM cart` is on by
-   default. Pick the **cart type** (the paged **16MB-PCB-CD32X**, or a **Mega EverDrive PRO**:
-   see below) and which **cart (1-9)** is in the slot; **Create** makes that cart as a blank
+   default. Pick the **cart type** (the paged **16MB-PCB-CD32X**, a **Mega EverDrive PRO**, or a **Mega EverDrive X7**:
+   see below) and which **cart (1-9)** is in the slot; *EverDrive SD card* picks the folder or image that is the cart's
+   SD card (see "The SD card" below); **Create** makes that cart as a blank
    16 MB file (it asks before replacing one that exists). *Write-protect* if wanted. The choice
    applies at the next load.
 4. **Load → Sega → Mega CD 32X**, pick the game's `.cue`.
@@ -30,6 +38,18 @@ as a physical cart is. Carts marked *(none)* in Options have no file yet: the fi
 runs with one creates it, or press **Create**. (A `RAM Cart 16 MB.ram` from the
 first build becomes cart 1.) Games that know only the 4 MB cart see its layout: after reset
 the 16 MB board shows pages 0 and 1, which is the 4 MB cart.
+
+### Link cable: two consoles in two windows
+
+**Settings > Options > Link cable (two ares windows)**, beside the RAM cart settings. It joins controller port 2 of two
+ares windows on one computer, as a Genesis "system link" cable joins two consoles. Tick it, open ares twice, load the
+game in both. The first window is console 1 and is played with the controls set for *Controller Port 1*; the second is
+console 2, played with those of *Controller Port 2*. Both are heard and played at once, focused or not; the status line
+says which console a window is and whether the other answers. The second window keeps its own cart file. A window that
+is paused counts as a pulled cable until it goes on. Each window can have a sound output of its own (Settings > Audio).
+
+Made for OutRun CD32X V39 (which polls the port). Not modelled: the port's serial mode, and the External interrupt on
+TH, which D32XR's DOOM needs. Headless: `ARES_LINK=<name>:1` and `:2`, one for each process.
 
 ## Mega EverDrive PRO (16 MB)
 
@@ -105,6 +125,8 @@ it models what the configuration is.
 | krikzz's `map_smd`, `map_smd_cd`, `map_svp`, `map_mcd`, `SE` | recognised, not modelled: a warning, and ares runs the SSF mapper (the console would run that file) |
 | one of our own, with a `mega-pro.rbf.ares` beside it (one line: the model's name) | that model, when this build has it; otherwise the warning. Models so far: `ssf`, `dracx` (Dracula X CD32X), `gotx` (Gate of Thunder CD32X), `tomba` (Tomba CD32X) |
 | the M92 cores of R-Type Leo 32X MD+FX and Gunforce2 32X MD+FX (all 26 in the owner's kits to 5 Dec 2026: R-Type Leo to core 0x0209, Gun Force II to 0x0219) | model `m92`: **the game plays** (v1.17, below) |
+| one of our own, with a `mega-pro.rbf.ares` beside it (one line: the model's name) | that model, when this build has it; otherwise the warning. Models so far: `ssf`, `jfgeo` |
+| Jumping Flash CD32X's core (sha256 `aeaddfec...`, MicroNut99/JumpingFlash_CD32X `fpga/jfgeo` at 4afaa87) | `jfgeo`: the SSF mapper and the cart geometry engine (below) |
 | anything else | the warning; the SSF mapper |
 
 #### R-Type Leo and Gun Force II play (v1.17, 5 Dec 2026)
@@ -144,6 +166,80 @@ CD audio tracks from the SD card. ares models it on the EverDrive PRO cart type,
 Guessed, not measured: how long a command takes (ares: to the next frame) and the volume (full scale). With a Sega
 CD booted from its disc the cart answers at `0x400000`, so MD+ would be at `0x43F7FA` - untested on the console and
 not modelled. A green ares run is never a console pass.
+
+### The SD card: controllers for deep storage (v1.18, 22 Dec 2026)
+
+A game can keep its data in files on the flash cart's SD card and fetch it while it runs (MicroNut99/SDCard-DeepStorage:
+the bar is a 1x CD-ROM, 150 KB/s). Each cart reaches its card its own way, so ares has **SD card controllers**, one a
+cart model, in `ares/md/cartridge/board/sdcard/` (more as each cart's probe runs on the console):
+
+| Controller | Cart | From the game | The card in ares | Status |
+|---|---|---|---|---|
+| `medpro` | Mega EverDrive PRO (`--ramcart-type everdrive`) | krikzz's MCU behind the FIFO at `0xA130D0` (`edio.hpp`): its file system - DIR_LD, FOPN, FRD, FWR, FPTR, FINFO, the bulk copy FRD_MEM into the cart's PSRAM with SYSSTAT's busy bit | a **folder** | proven on the console (16-21 Dec 2026); speeds here mean nothing (the MCU's timer steps a millisecond a read) |
+| `x7` | Mega EverDrive X7 (`--ramcart-type x7`) | the card's **SPI port** at `0xA130E0-E7` (`x7.hpp`): the game speaks SPI and FAT itself | a **card image** (a raw file: its sectors from 0), or a **folder** made into a FAT32 volume at load (an MBR, one partition at sector 2048, 4 KB clusters, long names; the folder is never changed - the game's writes stay in memory for the session) | reading proven on the console (22 Dec 2026, run 5D06); writing not yet |
+| `none` | - | the SD registers do not answer | - | |
+
+**Choosing the card:** headless `--sdcard <folder|image>`; desktop Settings → Options → *EverDrive SD card* (Folder ... /
+Image ...); or `ARES_SD=<path>` (and, for the PRO, `ARES_EDIO_SD=<folder>` as before). The cart model picks the
+controller; `ARES_SD_CONTROLLER=medpro|x7|none` tries another on the same cart. `ARES_SD_LOG=1` prints the SPI card's
+commands, `ARES_X7_LOG=1` every X7 register access, `ARES_EDIO_LOG=1` the PRO's MCU commands.
+
+**The X7's registers** (krikzz's `extended_ssf-v2.txt`; proven on the owner's X7, 22 Dec 2026: SDCard-DeepStorage
+`xseries/x7sd`, run 5D06 - v1.18's map, `0xA130E2` data and other configuration bits, came from public notes and was wrong):
+`0xA130E0` data - a write clocks a byte (D0-D7) and a read gives the byte that came back; with bits 1 + 2 of `0xA130E6`
+(16-bit auto-read) every read gives a word and fetches the next, the first read a dummy, the sector's CRC taken by the mode.
+`0xA130E4` status - `0x400D`. `0xA130E6` configuration - bit 0 = 1 the card not selected, bits 1 + 2 the auto-read mode.
+The console reads 202 KB/s in that mode, 103 KB/s a byte at a time; ares models no time. Writing (CMD24) is modelled but
+has not run on a console. The card behind it: SDHC version 2 in
+SPI mode (CMD0, 8, 9, 10, 12, 13, 16, 17, 18, 24, 25, 55, 58; ACMD41 ready at the second, ACMD13, 23), CRCs not checked.
+
+**The 68000 and the cart with RV = 1:** a read of `0x880000`-`0x9FFFFF` while RV = 1 never ends on the console. ares
+answered it; now it says so (`[32X TRAP] ... with RV = 1 (PC ...)`), and `ARES_RV68K_TRAP=1` stops there (exit code 9).
+
+**A Sega CD with an empty tray:** `ARES_NO_DISC=1` with `--disc <any .cue>` (headless) attaches the Sega CD and leaves the
+tray empty - how a cartridge game that uses the Sega CD for its sound only is played. A game that has the Sub-CPU read a
+file waits for good there (DOOM's X7 build, 22 Dec 2026, found this way). `ARES_SUBCMD_LOG=1` prints each command the
+68000 writes to the Sub-CPU (`0xA1200E`), with the first three command words and the PC.
+
+**The X7 cart model** (README-EVERDRIVE-X7.md, console 22 Dec 2026): the PRO's extended SSF mapper; the I/O block
+(the SPI and the mapper's registers, which read back `0x0000`) answers the 68000 only with RV = 1 when the 32X is on;
+no MCU (nothing at `0xA130D0`), no MD+, no `mega-pro.rbf`; bank 31's upper 256 KB keeps its odd bytes through a reset
+but not a power-off (ares fills them with noise when the cart is loaded, as after the X7's power came back).
+
+**Checked in ares against the console (22 Dec 2026):** the probe that passed on the X7 (`X7SD.32X`, run 5D06) runs to
+its end on this model (`--machine 32x --ramcart-type x7 --sdcard <image>`) with the console's results: the card started,
+FAT32 mounted, the folder and the file found, the test files right in both modes, DOOM_II.WAD's 3,358,293 bytes with the
+sum `D5BB8D40`. (v1.18's test ROM spoke the old, wrong registers.) The same folder through the PRO's MCU (`--ramcart-type
+everdrive`): STATUS `A5`, FOPN, FRD of 512 bytes, the sum equal. The folder's FAT32 volume passes `fsck.fat` and
+`mtools` reads every file back byte for byte.
+
+**MD+ and the PRO's card:** on the console the MCU leaves the card's commands unread while MD+ is on (SDCard-DeepStorage
+`medpro` section 4b). ares says so once (`[edio TRAP]`) and answers anyway; `ARES_EDIO_MDP=1` drops the bytes as the
+console does.
+
+### The sound core of DOOM32X_SDFX and OpenLara32X_SDFX (v1.20, 25 Dec 2026)
+
+A 32X game on the Mega EverDrive PRO with **no Sega CD**: the cart's FPGA plays the sound. The core (`fpga/doomsfx` in
+MicroNut99/D32XR_FX, branch `sdcard`; the built files in MicroNut99/SDCard-DeepStorage `rbf/`) is krikzz's `map_ssf`,
+unchanged, with a sound player beside it: 6 effect voices from a bank in the cart's second memory chip, and a music
+voice. ares models it as the rbf model `doomsfx` - the C definition the RTL equals sample for sample in Verilator.
+
+- **Kit 6** (v1.20): the music voice plays stereo files and **a track streamed from the SD card**: the game has the MCU
+  copy the file 8 KB at a time into the cart's 512 KB SRAM chip (the MCU's `0x1000000`, a ring), the core reads it
+  through a queue of 128 words and not while the MCU has the chip, at 22,050 or 44,100 Hz. Status word 8
+  (`0x3FFE10`): the ring's place; word 9: the samples held for an empty queue.
+- **The `.rbf` is known by its SHA-256**, kit 3 (DOOM32X_SDFX V11-V15), kit 4, kit 5 and kit 6 (DOOM32X_SDFX V18 / V19,
+  OpenLara32X_SDFX V4): no `.ares` sidecar. One model serves them all and says kit 6 to the game.
+- **To run a game**: the EverDrive PRO as the cart, the game's folder as the card (`--sdcard <the folder that holds
+  DOOM32X_SDFX/>`, or `ARES_EDIO_SD`), the `.32x` with `mega-pro.rbf` beside it as the game. Headless:
+  `ARES_32X_TIMING=console ares-headless --machine 32x --game <.32x> --ramcart-type everdrive --ramcart-boot <.32x>
+  --sdcard <card folder>`.
+- **Against the console** (the owner's PRO, 25 Dec 2026): the time both SH2s stand still for the stream's pieces, a
+  second - DOOM32X_SDFX V18 19.0 ms on the console, 18 in ares; OpenLara32X_SDFX V4 15-18 ms, 14-16 in ares. The
+  console's core held 29-30 samples at a track's start; ares holds none. The MCU's copies into the SRAM chip keep the
+  model from the ring for their own time, taken at the start of the frame's samples.
+- What ares did not show: V18's crackling in busy scenes on the console (six voices and the music, each at the core's
+  full scale, into the mix's clamp) - the model clamps the same way, but no test here played a busy scene.
 
 ### Error traps and injected faults (11 Nov 2026)
 
@@ -292,6 +388,16 @@ SHADOW=1` (frames, model draws, uploads, every latch / counter / window read). A
 (PICTURE RIGHT, WRONG 0, the slave SH2 reading throughout - as on the console, 21 Nov 2026).
 
 **U-R-R's engine (in main since v1.7; engine version 3 since v1.8; version 5 since 12 Nov 2026; version 6 since 16 Nov 2026).** U-R-R (MicroNut99/rev32xcd, `cartridge/`) is a plain 32X cartridge
+**Jumping Flash's geometry engine (branch `jfgeo-rbf`).** JumpingFlash_CD32X's 14 MB EverDrive PRO with
+FPGA build (`JFFPGA=1`): its `mega-pro.rbf` is krikzz's `map_ssf` plus a geometry engine that reads the stage
+in the PSRAM and writes finished triangle lists into its SRAM, read by the SH2s through window 3 (cart
+`0x180000-0x1FFFFF`). ares runs the game's reference model (`ares/md/cartridge/board/jfgeo/jfgeo.c`, copied
+from `fpga/jfgeo/`; the Verilog matches it byte for byte in Verilator) with the engine time taken from the
+Verilog's clock counts. On when the `.rbf` beside the launcher is that core (its SHA-256, or a
+`mega-pro.rbf.ares` saying `jfgeo`); `ARES_JFGEO=1` / `0` forces it on / off. 7 Nov 2026, console timing,
+World 1-1: 30 fps with the core, 20 fps with the same launcher and no core.
+
+**U-R-R's engine (branch `urr-fpga`).** U-R-R (MicroNut99/rev32xcd, `cartridge/`) is a plain 32X cartridge
 ROM, not a launcher: its `mega-pro.rbf` is krikzz's `map_smd` plus U-R-R's engine, which answers reads of
 the cart's last 32 KB (`0x3F8000-0x3FFFFF`) and draws the game's effects for the Genesis VDP (shockwave
 rings, glow + ripple, spinning lettering; engine v4: each letter its own motion; engine v5: the solar storms -
@@ -307,6 +413,35 @@ engine v2 (ares v1.7), U-R-R v110 on needs engine v3 (ares v1.8), v120 engine v4
 own 32X effects for what that engine lacks (no storms, the letters still). The model has no address lines: what the console fix of v3.1 changed (the
 engine decodes A21-A15 only, because the 68000's reads through the 32X's 0x900000 bank window carry A23) is
 in the Verilog only, and the model's answers are the same.
+## A custom FPGA core on the EverDrive PRO: Rayman CD32X's compositor (`fpga-rayman`, in main since 21 Dec 2026)
+
+The Mega EverDrive PRO loads a `mega-pro.rbf` that sits next to the ROM into its FPGA instead of its own mapper. Rayman
+CD32X (MicroNut99/Rayman_32X_RAM, `fpga/`) puts a compositor there, beside krikzz's SSF mapper (unchanged): the master
+SH2 sends each sprite as a command (the address of a cart read is the data, since the SH2s cannot write the cart), the
+FPGA fills the frame's 16 x 8 cells from the background picture and draws the sprites over them in the EverDrive's
+SRAM, and the SH2s copy the finished cells into the 32X frame buffer. The interface, to the bit, is
+`ares/md/cartridge/board/rayfx/rayfx.h`.
+
+**On real hardware: it works (the owner's console, 8 Nov 2026).** Rayman R4 (the 14 MB EDCD build, `FX=1`) with
+`mega-pro.rbf` next to `Rayman_EDCD_R4_EDCD_14MB.32X` played on the console.
+
+| What | Result |
+|---|---|
+| The console (NTSC Sega CD + 32X, Mega EverDrive PRO), 8 Nov 2026 | **works** (the owner's test of R4 with the rbf) |
+| `mega-pro.rbf` (Quartus Prime 25.1std Lite, EP4CE15F23C8) | md5 `02278f98e16b9df294718cb1849ea1f1`; 6,828 logic elements (44 %), 130,048 memory bits (25 %), 12 9-bit multipliers |
+| Timing (50 MHz) | met at every corner: setup slack 3.618 ns (slow 85C), 4.656 ns (slow 0C), 13.013 ns (fast 0C); hold 0.453 / 0.402 / 0.158 ns |
+| The same project with only krikzz's map_ssf (the baseline) | byte for byte his published rbf (md5 `3ea59e17f1c34f322da2ffb68f0aa3ec`) |
+| Verilog against the C model (Verilator, Rayman's `fpga/sim`) | 0 words differ (random backgrounds and sprites, console reads cutting in) |
+| ares, this branch, `ARES_RAYFX=1` | six world tours of Rayman R4: no stop screen; Pink Plant Woods 1 walking at 60 fps, the master's sprite drawing 0 ms |
+| ares, `ARES_RAYFX` unset (no rbf) | the game finds no compositor and draws as before |
+
+Not measured on the console yet: its frame rate with and without the rbf, and how long the FPGA takes per frame while
+the SH2s use the cart (the engine waits whenever the console reads or writes the PSRAM). Those numbers are the next
+calibration of this model, which is instant (the hardware is not).
+
+**In ares:** `ARES_RAYFX=1` in front of the command gives the EverDrive PRO board the compositor (as if the rbf were
+next to the launcher); without it the board is the standard EverDrive. The model is the same C the game's port was
+written against (`rayfx.c`) and its state goes into save states. In main since 21 Dec 2026 (the owner's word). A green run in ares is never a console pass; this one has its console pass above.
 
 ## Use (Android)
 
@@ -408,6 +543,7 @@ rate mixes too many costs. The probe measures each cost by itself instead.
 | Jumping Flash, V24 EverDrive + its `mega-pro.rbf` (the cart geometry engine) | World 1-1, the start | **about 11 fps** with 1,600-1,700 triangles (video, 8 Nov 2026) | 30 fps (v1.7, branch `jfgeo-rbf`, an earlier build) |
 | Jumping Flash, V23 EverDrive + rbf | World 2-2 | **8-14 fps** with 400-450 triangles (video, 8 Nov) | 20-30 fps (an earlier build) |
 | Jumping Flash, V23 EverDrive + rbf | World 1-1's bonus stage | **30 fps** (80-100 triangles) | 30 fps |
+| Road Rash CD32X, v207 timing disc (EverDrive PRO + its `mega-pro.rbf`, the rrfx renderer) | the first three races, self-playing (`DEMO=1`) | **to be filmed** (the SH2's frame part by part, below) | 19-29 fps ("console", branch `roadrash-rrfx`) |
 
 The Jazz counter could not show less than 10 then, so "10" means "10 or less".
 
@@ -480,10 +616,40 @@ not in any repository.
 | **HurricanCD32X**: `docs/HURRICAN_CD32X_HANDOFF.md` "B1b on the console", `README.md` | the B1b benchmark part by part (RING 8.1-11.3 fps / 88-122 ms with effects 31.6-36.2 ms; FULL 7.4-8.5 fps with three 32X background layers 85 ms); about 19 clocks per keyed pixel read from the cart; the CD loading 42 KB/s; P1's timing line (the row above); P1b above 15 fps, P2 4-5 fps | B1b videos h2, h3 and h7 (by 10 Oct 2026); P1 a photo | **yes** (v1.5): B1b's numbers set the shared-bus model ("Calibration against the games") |
 | **The Sonic CD (2011) port**: `SONICCD_HANDOFF.md`, round S7c3 | the 2011 engine on the SH2 from the cart, drawing off: a steady 30 fps paced (every frame within 16.7-33.3 ms) | a console video (by 15 Oct 2026) | no: reference data (an upper bound for its game logic) |
 | **JumpingFlash_CD32X**: `README.md` (the tested-builds table: V23, V24) | fps and triangles with the cart geometry engine (`fpga/jfgeo`) in World 1-1, its bonus stage and World 2-2; the watchdog-timer profile line from the next build on | console videos, 8 Nov 2026 | not yet: the engine's model is on branch `jfgeo-rbf` |
+| **RoadRash32X_CD32X**: `docs/33`, `docs/36` | the master SH2's frame part by part by its watchdog timer: the race's rules (and each part of them: the player, the other riders, the police, bumps, the street, the traffic; the near riders' thinking, bike, scenery, moving), the view, waiting for the core, the copy of the core's picture from the cart (run-length words, checked), the send, the dashboard, the frame's work | the v207 timing disc (self-playing; the same on the console and in ares) - console readings to come | ares's column in `docs/36` and below |
 | **The manuals**: Sega's 32X hardware manual, Hitachi's SH7604 manual | wait states and the FIFO (32X); the instruction timings (SH-2) | - | the instruction timings (`component/processor/sh2/timing.hpp`) |
 
 The B1b and OpenLara profiler discs are no longer kept; both rebuild from their repositories with
 the games' data.
+
+### Road Rash CD32X: the SH2's frame part by part (29 Nov 2026, console readings to come)
+
+Road Rash CD32X's renderer core (`rrfx`, on the EverDrive PRO) draws the race; the master SH2 runs the rules and
+copies the core's picture from the cart (run-length words) into the frame buffer. Its v207 timing disc shows,
+once a second, each part of the frame measured by the watchdog timer, so a console video and an ares run of the
+same disc compare part by part: cart reads (the copy), SDRAM-heavy code (the rules, now with the course's route
+in SDRAM), frame buffer writes (the dashboard). ares, `ARES_32X_TIMING=console`, the first three races:
+
+| Part (ms a frame unless said) | ares "console" | console |
+|---|---|---|
+| frames a second | 19-29 | |
+| the rules, all a frame's ticks (R) / one tick | 6.0-10.6 / 3.0-3.5 | |
+| the other riders, a tick (US O, µs) | 1,975-2,284 | |
+| the view and the unit for the core (V) | 1.4-1.7 | |
+| the copy of the picture from the cart (C) | 5.3-15.3 (0-54 % of the lines left as they were) | |
+| the send (S) | 0.0-0.3 | |
+| the dashboard into the frame buffer (P) | 3.9-15.3 | |
+| the frame's work in all (WORK) | 19.9-35.9 | |
+| the numbers' own text (TEXT) | 8.5-9.2 | |
+| the core's frame (FPGA) | 12-16 | |
+
+How it was run (the disc built with the game's data, not in any repository; `mega-pro.rbf` and its `.ares`
+beside the launcher):
+```sh
+ARES_32X_TIMING=console ares-headless --game RRASH_M30_v207.cue --machine cd32x --bios-us us.bin \
+  --ramcart-type everdrive --ramcart-boot EDCD_RRASH_M30_v207.32X --ramcart rr.ram --frames 9000 \
+  --screenshot 1800:a.ppm --screenshot 2100:b.ppm   # (a screenshot every 300 frames)
+```
 
 ### Calibration against the games (v1.5, 29 Oct 2026)
 
@@ -693,6 +859,68 @@ VRAM copy, the stamps) and writes to the cart, while the master reads the same w
 `sapx` window is not an `sh2Window()` (no `win` cost): the next thing to try for this cart is the window's reads at the
 cost the M92 window measured, and the secondary's cart reads while the master writes the frame buffer. Sources:
 Sapphire_CD32X `docs/115`, `docs/117`.
+### Calibration: Metal Slug CD32X with a CPU on the cart (v50 USB log, 10 Nov 2026)
+
+The first game measured on the console by a log instead of a screen: Metal Slug CD32X's USB log disc (its
+`docs/15_USBLOG.md`; the stack's command 102) sends, every four pictures, the 32X's vblank count, the pictures and
+the sprite strips drawn, out of the Mega EverDrive PRO's USB port. The owner played all six missions on the console
+(9,817 records, 39,268 pictures); ares (`ARES_32X_TIMING=console`, this branch, `ARES_EDIO_USB=<file>` for the same
+log) ran the same disc's attract for 14,400 frames. The places differ (play against the attract), so the two are
+compared by load - the time a picture takes against the strips it draws (the median of each band; a picture's
+time comes in whole vblanks):
+
+| Strips a picture | ares ms (pictures) | console ms (pictures) |
+|---|---|---|
+| 50-74 | 50.0 (1,424) | 50.0 (11,828) |
+| 75-99 | 50.0 (100) | 58.4 (12,616) |
+| 100-124 | 62.5 (20) | 62.5 (5,896) |
+| 125-149 | 62.5 (76) | 62.5 (2,652) |
+| 150-174 | 66.7 (72) | 66.7 (184) |
+| 0-49 | 21-38 | 38-50 (the console's: play's few-sprite moments; ares': the attract's text screens) |
+
+Where both have pictures the "console" values match the console, so v1.5's keys stay as they are. The console's
+lower frame rate in play (median 15-20 pictures a second against the attract's 25 in ares) is the load: play draws
+80-130 strips where the attract draws about 60. A same-place comparison (the attract on the console, logged) would
+tighten the 75-99 band.
+
+What ares did not show, and the log did: the core's frame copy runs ~3 ms of each vblank on the console, and a take
+during it was handed the buffer still being written (the sprite tables changing under the SH2s in every mission);
+the model's copy (`neo68k`) was instant. **Modelled now** (this branch, 10 Nov 2026): a go's copy lands word by word
+over 3 ms (`ARES_NEO68K_COPY_US=<us>`, 0 = instant as before), `latest` changes when it ends, and command 13 shows it
+(bit 10), as `neo_cart.sv` does. With it ares shows the fault: Metal Slug's log disc without the wait (`M3_TAKE_NOWAIT`),
+Mission 1's attract, 8,000 frames: 17 records with the tables changing under the SH2s (instant copy: 0). With v50's
+wait: 3 (at the boot), and 17.9 pictures a second against 24.8 - the take waits for most of a copy at every picture
+(it comes right after a vblank, when the go has just started one). The owner chose to fix it in the core: r18 has three frame buffers
+(a go copies into the one neither the SH2s' nor the latest), and the model follows it (`ARES_NEO68K_BUFFERS=2` for r17):
+the log disc on it, 0 misread records and 24.9 pictures a second; Metal Slug v51 29.0, as v49.
+
+**Correction (28 Nov 2026):** the copy's clock was the active thread's `clock()`, which the scheduler rebases: a copy
+started before a rebase did not end until the next go finished it, so every copy lasted a whole vblank and a wait for
+one timed out. The "17.9 pictures a second" for v50's wait above came from that. The copy is now timed by the master
+SH2's own cycle count (`m32x.shm.clockNow()`, the recompiler's pending cycles included): v50's wait, v55's take and
+v56's all give 15.0 pictures a second in Mission 4 with 0 misreads.
+
+**The copy's length calibrated against the console (29 Nov 2026): 10.3 ms, the new default.** r17 copies a frame as the
+lowest-priority user of its SRAM, so the copy on the console is much longer than the 3 ms first assumed. The console's
+USB logs (10 Nov, `MetalSlug_Profile/`, the v51 log disc: the take after the flip's vblank, no wait) show a misread
+(SCB2-4 read twice, different) in 26 % of Mission 4's pictures (876 of 3,392; Mission 3 24 %, Mission 2 15 %,
+Missions 1, 5 and 6 3-9 %). The same take in ares (Metal Slug from s103's vblank 250,000, `-DM3_TAKE_LATE
+-DM3_DROPDIAG`, console timing, two buffers) against the copy's length, pictures with a misread:
+
+| ARES_NEO68K_COPY_US | 3000-9000 | 10000 | 10300 | 10500 | 11000 | 12000 |
+|---|---|---|---|---|---|---|
+| misread pictures | 0 % | 5 % | 25 % | 31 % | 93 % | 100 % |
+
+(The take there falls ~10 ms after the go, so the rate climbs steeply around it; the console's copy varies with the
+SRAM's other users, which spreads the same rate over a wider range of lengths - 10.3 ms is the length that gives the
+console's Mission 4 rate, not a measured duration.) Metal Slug v58's take (it waits on command 13 at the flip) at
+10.3 ms: 0 misreads, 15.0 pictures a second as v51's take, a wait in 155 of 158 pictures, at most 1,507 reads of
+command 13, no timeout.
+
+**The SH2's clock in the W = 1 disturbance model** (29 Nov 2026): the SH2's read time is the thread clock plus the
+recompiler's cycles not yet stepped (a run of recompiled blocks steps at least 200 SH2 cycles, ~8.7 us, at once;
+the model's Window is 1 us). Anything here timing an SH2 against another thread needs the same: `clock()` alone
+lags by up to a block run.
 
 ### Build commands
 

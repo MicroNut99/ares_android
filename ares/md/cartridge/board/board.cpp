@@ -10,6 +10,7 @@ extern "C" { long ares_sapx_frame = -1; }   //(Sapphire docs/68, local: the sapx
 #include "dvfx/dvsfx/dvsfx.c"  //DevilutionCD32X FX's sound-effects core, its model (fpga/sfx/model, the definition)
 #include "dvfx/dvlt/dvlt.c"    //DevilutionX_32X_SDFX's lights' core, its model (fpga/lt/model, the definition)
 #include "dvfx/fxm/fxm.h"   //DevilutionCD32X FX: the renderer's model (the game's own, copied: dvfx/SOURCE.md5)   //the CD32X cart compositor (CD32X-BootCamp cartfx/): Hurrican, Jazz REV, SuperTux REV
+#include "rrfx/rrfx_board.h"   //Road Rash CD32X (fpga/rrfx): the EverDrive's 'rrfx' renderer core
 #include "ordbg/ordbg_model.h"   //OutRun CD32X (fpga/ordbg): the EverDrive's 'ordbg' debug core
 #include "orfx/orfx_board.h"     //OutRun CD32X (fpga/orfx): the renderer core (with ordbg: 'orfx')
 #include "shfx/shfx_board.h"     //Super Hang-On CD32X FX: the arcade's main CPU and video ('shfx')
@@ -33,6 +34,24 @@ static urrfx::Engine* urrFx = nullptr;
 #include "sapphire-cells.hpp"
 #include "sapphire-huchost.hpp"
 #include "mdp.hpp"
+//(the merge of dvfx and doomsfx: both models are C files read into this one unit, unchanged - their file-level helpers
+//share names, so DOOM's are renamed here around its include)
+#define clamp16 doomsfx_clamp16
+#define nargs doomsfx_nargs
+#define run doomsfx_run
+#define rd doomsfx_rd
+#define ima_step doomsfx_ima_step
+#define ima_idx doomsfx_ima_idx
+#define music doomsfx_music
+#include "doomsfx/doomsfx.c"  //DOOM CD32X's sound-effects core, its model (fpga/doomsfx/model, the definition)
+#undef clamp16
+#undef nargs
+#undef run
+#undef rd
+#undef ima_step
+#undef ima_idx
+#undef music
+#include "sdcard/sdcard.hpp"  //the SD card controllers (deep SD card storage): the PRO's MCU, the X7's SPI
 #include "edio.hpp"          //the EverDrive's I/O registers and its MCU's file commands (Super Hang-On CD32X FX's saves)
 #include "everdrive-pro.cpp"
 #include "mega-32x.cpp"

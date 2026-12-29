@@ -46,6 +46,8 @@ struct RamCart {
                            //mapper and releases CART_IN itself. Empty: the disc boots at once, with
                            //the EverDrive as a launcher would leave it
   bool noRbf = false;      //EverDrive: ignore a mega-pro.rbf beside the launcher (--no-rbf)
+  std::string model = "pro"; //EverDrive: "pro" (Mega EverDrive PRO) or "x7" (Mega EverDrive X7: its mapper, its SD card's SPI)
+  std::string sdcard;      //EverDrive: the SD card - a folder, or (X7) a card image (--sdcard; board/sdcard/sdcard.hpp)
 };
 
 struct LoadRequest {

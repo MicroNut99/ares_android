@@ -11,6 +11,10 @@ auto Program::updateMessage() -> void {
     presentation.statusLeft.setText(message.text);
   } else if(settings.debugServer.enabled) {
     presentation.statusLeft.setText(nall::GDB::server.getStatusText(settings.debugServer.port, settings.debugServer.useIPv4));
+  #ifdef CORE_MD
+  } else if(auto side = linkCableSide()) {
+    presentation.statusLeft.setText({"Link cable: console ", side, ares::MegaDrive::linkCableConnected() ? ", connected" : ", waiting for the other window"});
+  #endif
   } else if(configuration) {
     presentation.statusLeft.setText(configuration);
   } else {
@@ -32,7 +36,7 @@ auto Program::updateMessage() -> void {
   }
 
   
-  bool defocused = settings.input.defocus == "Pause" && !ruby::video.fullScreen() && !presentation.focused();
+  bool defocused = settings.input.defocus == "Pause" && !linkCableSide() && !ruby::video.fullScreen() && !presentation.focused();
   if(emulator && defocused) message.text = "Paused";
 }
 

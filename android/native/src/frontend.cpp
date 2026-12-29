@@ -224,7 +224,8 @@ struct Session::Impl : ares::Platform {
   auto makeRamCart(const RamCart& options) -> std::string {
     u32 size = options.everdrive || options.sizeMiB == 16 ? 16_MiB : options.sizeMiB == 8 ? 8_MiB : 4_MiB;
     ramCartPak = std::make_shared<vfs::directory>();
-    ramCartPak->setAttribute("title", options.everdrive ? "Mega EverDrive PRO" : "RAM Cart");
+    const bool x7 = options.everdrive && options.model == "x7";
+    ramCartPak->setAttribute("title", x7 ? "Mega EverDrive X7" : options.everdrive ? "Mega EverDrive PRO" : "RAM Cart");
     ramCartPak->setAttribute("region", "NTSC-U, NTSC-J, PAL");
     ramCartPak->setAttribute("bootable", false);  //does not assert CART_IN: the disc boots
     ramCartPak->setAttribute("mega32x", true);
@@ -233,22 +234,14 @@ struct Session::Impl : ares::Platform {
     ramCartPak->setAttribute("writeProtect", options.writeProtect);
     if(options.everdrive) {
       ramCartPak->setAttribute("everdrive", true);
+      ramCartPak->setAttribute("everdriveModel", x7 ? "x7" : "pro");   //(the board's model and its SD card controller)
+      if(!options.sdcard.empty()) { ramCartPak->setAttribute("sdcard", toNall(options.sdcard)); log((x7 ? "EverDrive X7: the SD card " : "EverDrive PRO: the SD card ") + options.sdcard); }
       if(!options.boot.empty()) {
         auto rom = nall::file::read(toNall(options.boot));
         if(rom.size() < 0x200) return "Could not read the EverDrive launcher ROM " + options.boot;
         ramCartPak->setAttribute("bootable", true);  //the launcher boots first (CART_IN asserted)
         ramCartPak->append("program.rom", rom);
-        //MD+ (from main v1.14): a .cue of the same name beside the launcher - the EverDrive's OS turns MD+ on; ARES_MDP_CUE=<file> names another
-        {
-          auto dot = options.boot.find_last_of('.');
-          std::string cue = getenv("ARES_MDP_CUE") ? std::string{getenv("ARES_MDP_CUE")}
-                          : (dot == std::string::npos ? options.boot : options.boot.substr(0, dot)) + ".cue";
-          if(nall::file::exists(toNall(cue))) {
-            ramCartPak->setAttribute("mdpCue", toNall(cue));
-            log("EverDrive PRO: " + cue + " beside it - MD+ on");
-          }
-        }
-        log("EverDrive PRO: booting the launcher " + options.boot + " first");
+        log(std::string(x7 ? "EverDrive X7" : "EverDrive PRO") + ": booting the launcher " + options.boot + " first");
         //MD+: a .cue of the same name beside it - the EverDrive's OS turns MD+ on (everdrive-pro.cpp, mdp.hpp);
         //ARES_MDP_CUE=<file> names another
         {
@@ -306,7 +299,7 @@ struct Session::Impl : ares::Platform {
       port->allocate();
       port->connect();
     }
-    if(auto port = root->find<ares::Node::Port>("Mega CD/Disc Tray")) {
+    if(auto port = root->find<ares::Node::Port>("Mega CD/Disc Tray"); port && !getenv("ARES_NO_DISC")) {   //(ARES_NO_DISC=1: the tray empty)
       port->allocate();
       port->connect();
     }
@@ -348,6 +341,23 @@ struct Session::Impl : ares::Platform {
       const char* medium = machine == Machine::Mega32X ? "Mega 32X" : "Mega Drive";
       if((error = loadMediumFrom(medium, request.game, cart)) != "") return error;
       region = chooseRegion(cart, request.region);
+      //a "SEGA SSF" ROM loaded as a cartridge is an EverDrive too: the model and the SD card chosen (--ramcart-type, --sdcard)
+      if(cart->pak->attribute("everdrive").boolean() || cart->pak->attribute("board") == "EVERDRIVE-PRO") {   //(the 32X's mia: "everdrive"; the Mega Drive's: the board)
+        cart->pak->setAttribute("everdriveModel", request.ramCart.model == "x7" ? "x7" : "pro");
+        if(!request.ramCart.sdcard.empty()) cart->pak->setAttribute("sdcard", toNall(request.ramCart.sdcard));
+      }
+      //a "SEGA SSF" ROM runs on the EverDrive PRO's mapper: its folder's mega-pro.rbf too (everdrive-pro.cpp)
+      if(cart->pak->attribute("everdrive").boolean() && !request.ramCart.noRbf) {
+        auto cut = request.game.find_last_of("/\\");
+        auto dir = cut == std::string::npos ? std::string{} : request.game.substr(0, cut + 1);
+        auto rbf = nall::file::read(toNall(dir + "mega-pro.rbf"));
+        if(!rbf.empty()) {
+          cart->pak->append("mega-pro.rbf", rbf);
+          auto side = nall::file::read(toNall(dir + "mega-pro.rbf.ares"));
+          if(!side.empty()) cart->pak->append("mega-pro.rbf.ares", side);
+          log("EverDrive PRO: " + dir + "mega-pro.rbf beside the ROM (the cart's FPGA configuration)");
+        }
+      }
       if(!request.disc.empty()) {
         if((error = loadMediumFrom("Mega CD", request.disc, disc)) != "") return error;
       }
@@ -397,7 +407,7 @@ struct Session::Impl : ares::Platform {
 
     booted = machine;
     bootedDescription = std::string{(const char*)systemName} + " (" + (const char*)region + ")";
-    if(ramCartPak) bootedDescription += request.ramCart.everdrive ? std::string{" + Mega EverDrive PRO (16 MB)"}
+    if(ramCartPak) bootedDescription += request.ramCart.everdrive ? std::string{request.ramCart.model == "x7" ? " + Mega EverDrive X7 (16 MB)" : " + Mega EverDrive PRO (16 MB)"}
                                       : " + " + std::to_string(request.ramCart.sizeMiB) + " MB RAM cart";
     if(cart && disc) bootedDescription += " + CD";
     log("Booted " + bootedDescription);

@@ -5,6 +5,10 @@
 #include <nall/decode/mmi.hpp>
 #include <nall/dsp/iir/dc-removal.hpp>
 #include <vector>
+#include <deque>
+#include <map>
+#include <array>
+#include <unordered_map>
 #include <cmath>
 #include <thread>
 #include <atomic>
@@ -20,6 +24,8 @@
 #include <component/audio/sn76489/sn76489.hpp>
 #include <component/audio/ym2612/ym2612.hpp>
 #include <component/eeprom/m24c/m24c.hpp>
+//Rayman CD32X's compositor on the EverDrive PRO's FPGA (fpga-rayman branch: a model, ARES_RAYFX=1)
+#include <md/cartridge/board/rayfx/rayfx.h>
 #include <vector>
 
 namespace ares::MegaDrive {
@@ -27,6 +33,8 @@ namespace ares::MegaDrive {
   auto enumerate() -> std::vector<string>;
   auto load(Node::System& node, string name) -> bool;
   auto option(string name, string value) -> bool;
+  auto linkCableSide() -> u32;        //0 no link cable, else console 1 or 2 (controller/link-cable.hpp)
+  auto linkCableConnected() -> bool;
 
   enum : u32 {
     Byte = 0,

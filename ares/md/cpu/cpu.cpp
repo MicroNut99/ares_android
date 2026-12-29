@@ -65,6 +65,7 @@ auto CPU::step(u32 clocks) -> void {
   refresh.ram += clocks;
   refresh.external += clocks;
   Thread::step(clocks);
+  linkCable.step(clocks);
   cyclesUntilFullSync -= clocks;
 }
 
