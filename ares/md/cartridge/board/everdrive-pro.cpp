@@ -986,7 +986,12 @@ struct EverDrivePro : Interface {
   } st;
   //"dvfx4": the lights' core (fpga/lt): reads of 0x3DC800 + 2b send the byte b (B0 x0 y0: a new window; B1 x y r off:
   //a light), 0x3DCA00 + 2k status word k, 0x3DCC00 + 2w the window's word w. The window is the model's (dvfx/dvlt),
-  //made at once: the core's time (up to 5 ms for 32 lights) is not modelled - it never says busy here.
+  //made at once; its TIME is the core's own (29 Dec 2026): status word 2 bit 15 says busy for 264 clocks of 50 MHz
+  //after B0 (the window cleared) and 16.2 clocks a cell of the model's work for each light, one after another as the
+  //core's queue has them - fitted to fpga/lt/sim's Verilator run of dvlt_core.sv, 400 single lights: clocks = 16.21 x
+  //cells - 256 (a light of radius 10: ~9,550 clocks, 0.19 ms; worst residual 1,150 clocks). The owner's console, kit 41
+  //(video of 28 Dec 2026): the game's count of status reads a window (the timing line's LT x/n) 205 in the town,
+  //878-1,185 in the dungeon; without this it was 0 here. DVLT_BUSY=0 turns it off.
   bool ltOn = false;
   struct Lt {
     int op = 0, got = 0; u8 a[3] = {};
@@ -994,6 +999,8 @@ struct EverDrivePro : Interface {
     dvlt_light l[DVLT_MAXLIGHTS];
     uint8_t win[DVLT_W * DVLT_W];
     u32 cmds = 0, bad = 0; long cells = 0;
+    u64 busyUntil = 0;   //(cfxNow's nanoseconds)
+    bool timed = !getenv("DVLT_BUSY") || atoi(getenv("DVLT_BUSY"));
   } lt;
   std::vector<uint16_t> dsBank;             //the second PSRAM's words (cart 0x800000 on), as the MCU's copies leave them
   Node::Audio::Stream dsStream;
@@ -1764,7 +1771,10 @@ struct EverDrivePro : Interface {
             if(b == 0xb0) lt.op = 1; else if(b == 0xb1) lt.op = 2; else lt.bad++;
           } else if(lt.op == 1) {
             if(lt.got == 0) { lt.a[0] = b; lt.got = 1; }
-            else { lt.x0 = (s8)lt.a[0]; lt.y0 = (s8)b; lt.n = 0; lt.dirty = true; lt.op = 0; lt.cmds++; lt.cells = 0; }
+            else {
+              lt.x0 = (s8)lt.a[0]; lt.y0 = (s8)b; lt.n = 0; lt.dirty = true; lt.op = 0; lt.cmds++; lt.cells = 0;
+              if(lt.timed) lt.busyUntil = max(lt.busyUntil, cfxNow()) + 264 * 20;
+            }
           } else {
             if(lt.got < 3) lt.a[lt.got++] = b;
             else {
@@ -1774,6 +1784,11 @@ struct EverDrivePro : Interface {
                 q.x = (s8)lt.a[0]; q.y = (s8)lt.a[1]; q.r = lt.a[2] & 15;
                 q.xoff = (s8)((b & 15) << 4) >> 4; q.yoff = (s8)(b & 0xf0) >> 4;
                 lt.dirty = true;
+                if(lt.timed) {
+                  uint8_t tmp[DVLT_W * DVLT_W];
+                  long c = dvlt_window(lt.x0, lt.y0, &q, 1, tmp);
+                  lt.busyUntil = max(lt.busyUntil, cfxNow()) + (u64)(c * 324);   //16.2 clocks of 20 ns a cell
+                }
               }
               lt.op = 0; lt.cmds++;
             }
@@ -1785,7 +1800,7 @@ struct EverDrivePro : Interface {
             switch((a >> 1) & 7) {
             case 0: return (n16)0x4c54;
             case 1: return (n16)1;
-            case 2: return (n16)(lt.n << 6 | lt.n);
+            case 2: return (n16)(lt.n << 6 | lt.n | (lt.timed && cfxNow() < lt.busyUntil ? 0x8000 : 0));
             case 3: return (n16)lt.cmds;
             case 4: return (n16)lt.bad;
             case 5: return (n16)lt.cells;

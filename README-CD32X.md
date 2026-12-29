@@ -241,6 +241,40 @@ step per read, so the 68000's own timings of a copy mean nothing here. Run: the 
 DevilutionCD32X's `tests/dvtest` (DVTEST 1) runs to DONE here: 2,539 frames played, 169 pictures read back, all equal
 to the PC model's; four SD copies while the renderer draws, both right. A green run here is never a console pass.
 
+**DevilutionX_32X_SDFX (the project's name since 28 Dec 2026; the repository is still MicroNut99/DevilutionCD32X), as of
+its kit 56 (29 Dec 2026).** The `.rbf` has not changed since kit 42: `mega-pro.rbf` step 13, model `dvfx5` - the
+renderer, the sound core (`dvsfx`: effects, speech, the music's stream), the lights' core (`dvlt`) and the store
+(`dvst`, 256 KB the SH2s write a byte a read). `dvfx/fx.h` is kit 56's (the renderer's model `fxm` is unchanged).
+- *The cart as kit 56 uses it.* The first PSRAM's low 4 MB is what the 32X sees: the ROM, the level's pack at
+  0x206000 (1,744 KB), the hero's look's stubs at 0x3BA000, the speech table at 0x3BF000, the renderer's picture at
+  0x3C0000, the store's window at 0x3D4000, the sound core's commands at 0x3DC000, the store's at 0x3DC400, the
+  lights' core at 0x3DC800. Above it only the renderer reads (by whole address; the SH2s cannot): the loading
+  pictures at 0x400000, the hero's look at 0x500000, a level's far monsters at 0x580000 (new in kit 56, up to 1 MB).
+  The second PSRAM (0x800000, 6 MB) is the sound bank. All of it arrives by the MCU's bulk copy from the SD card.
+- *The lights' core's time (29 Dec 2026).* The model made a window at once and never said busy; the game's count of
+  status reads a window (its timing row's `LT 1/n`) was 0 here and 205 (town) / 878-1,185 (dungeon) on the owner's
+  console (kit 41's video, 28 Dec). Status word 2 bit 15 is now set for 264 clocks of 50 MHz after `B0` and 16.2
+  clocks a cell of the model's work for each light, one after another - fitted to the core's Verilator run
+  (`fpga/lt/sim`, 400 single lights: clocks = 16.21 x cells - 256; a light of radius 10 is ~9,550 clocks, 0.19 ms).
+  The row now reads `LT1/153` to `LT1/1113` in the dungeon here. `DVLT_BUSY=0`: as before.
+- *The console's speed against `ARES_32X_TIMING=everdrive`*, from the game's timing row (ms a game tick: T all, L
+  the game's logic, D the drawing's commands, W waiting for the renderer). Console, kit 41's video: town `T50 L9 D14
+  W27`; dungeon, in play `T51-54 L20-22 D25-28 W4-6`. Here, kit 56: town `T50 L2 D16-17 W31`; Hellfire's level 1 in
+  play `T52-53 L22-23 D23-26 W5-6`; Diablo's level 1 with its monsters asleep `L8 D20-21 W21`. Other scenes and
+  another kit, so this is a range and no fit: the dungeon in play agrees, the town's L does not (2 here, 9 there).
+  Tried against it: the cart's read cost x2 and x3, a cached line from the cart x3, frame buffer reads x3 and writes
+  x12, SDRAM reads x2.5, an SDRAM line x3 - none moves L by more than 3 ms, and the cart's read cost x2 takes D from
+  16 to 43, which the console does not show. **The `everdrive` figures are unchanged.**
+- *A level's load.* Console, panel off to panel on: Diablo town -> level 1 5.4 s (the loading picture up 3.2 s);
+  Hellfire town -> the Nest's level 17 10.2 s (8.0 s), town -> the Crypt's level 24 9.9 s (7.7 s). Here the game's own
+  count of a load (`LD`, tenths of a second, the fades not in it): Diablo's level 1 2.9 s, Hellfire's level 1 3.3 s,
+  level 17 13.0 s, level 20 6.7 s - and the SD card's copies are 0.1-0.3 s of each (`P`, `S`, `F`, `K` on the same
+  row): the time is the SH2 making the level (the Nest's generator 10.1 s of level 17's). Kit 56's row shows the
+  same split on the console.
+- *Not modelled:* the MCU's TIMER (a step a read); the renderer's time a picture beyond `DVFX_FRAME_US`; the sound
+  core's and the store's own busy times; whatever makes the console's town logic slower than here.
+A green run here is never a console pass.
+
 **Tomba CD32X's engine, `tomba` (21 Nov 2026; on the branch `tomba-engine`).** A PS1 drawing machine beside krikzz's
 `map_ssf` (MicroNut99/Tomba_CD32X `fpga/tomba_core.sv`): a GTE, the game's model drawing loops, DrawOTag's walk, the
 PS1 GPU's decoder and a rasteriser into two 8-bit 320 x 224 pictures the SH2 copies out. Build 10 is known by its

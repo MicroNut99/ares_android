@@ -76,12 +76,38 @@ void fx_clearall();
 void fx_setclip(int ui_y0, int ui_y1, int world_h);
 void fx_uiclip(int y0, int y1);  /* ui32x_clip_rows */
 void fx_worldclip(int h);        /* render32x sgClipH */
+void fx_uiclip_get(int *y0, int *y1);
+void fx_noshift(bool on);      /* DVFX 11: the player's own sprite: not moved in an in-between picture */
+void fx_rec_clobber();          /* (path_nodes, which holds the frame's words, was written) */
+bool fx_replay(int dx, int dy); /* the last frame again with the world moved (FRAME left open) */
+void fx_replay_frame();         /* its FRAME */
+void fx_replay_close(bool wait); /* the platform: (wait for the copy,) show the tick's picture, FRAME, copy */
+bool fx_replay_ready();          /* the platform: the slave has finished the tick's picture (FRAME may go) */
+void fx_replay_flush();         /* an open in-between picture closed now */
+bool fx_replay_open();
+bool fx_panel_same();  /* DVFX 10: the frame just closed left the panel rows as two frames before */
+void fx_panel_dirty(); /* (something wrote the picture behind the emitter's back) */
 void fx_report();
 void fx_map_dirty();          /* dPiece was written (cartmem.cpp): MAPW sends what changed */
 void fx_tables_changed();       /* the colour tables were rewritten: every slot must be sent again */
 void fx_table_changed(const void *t);
 void fx_light_cycled(int n);
 void fx_tile(int hx, int hy, const BYTE_ *cel, int li, int black, int mask, const uint16_t *pieces);
+bool fx_cell_try(int x, int y, int lv, int hx, int hy, int count, int li, int black, int trans, int m0, int m1);
+bool fx_cell_more(int x, int y, int count, int b, int li);
+void fx_chars(const unsigned short *xg, int n, int y, int ink);
+/* DVFX 14: the run of CELL bytes being made and the light slots sent, open to render32x.cpp's draw_row - a clean cell's
+ * byte is appended there without a call (fx_cell_more's test, in place) */
+struct FxRun {
+	int x, y, code, n;
+	unsigned char b[256];
+};
+extern FxRun gFxRun;
+extern bool gFxLightValid[16];
+extern signed char fx_cell_code[17];
+bool fx_light_same(int li); /* host: the slot still holds the light table's row */
+void fx_cell_counted();     /* host: the statistics */
+void fx_cell_fallback();
 void fx_cell(int x, int y, int hx, int hy, int count, int li, int black, int trans, int m0, int m1,
     int mask, const uint16_t *pieces); /* falls back to TILE where the tables do not give the pieces */   /* lighting_color_cycling: rows 0..n-1 rotated */ /* one table rewritten in place (control.cpp SetSpellTrans) */
 void fx_fill(int x0, int y0, int x1, int y1, int col, int noclip);
