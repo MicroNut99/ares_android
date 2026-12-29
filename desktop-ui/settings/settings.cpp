@@ -325,7 +325,7 @@ auto SettingsWindow::initialize() -> void {
 
   setDismissable();
   setTitle("Configuration");
-  setSize({820_sx, 435_sy});
+  setSize({820_sx, 500_sy});
   setAlignment({0.0, 1.0});
   setResizable(false);
   
