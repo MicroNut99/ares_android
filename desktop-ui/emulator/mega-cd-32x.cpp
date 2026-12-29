@@ -85,8 +85,9 @@ auto makeRamCartPak(u32 slot, const std::vector<u8>& launcher, string& cartFile,
       if(file::exists(cue)) ramCart->setAttribute("mdpCue", cue);
     }
   }
+  if(netplay.active() || netplay.starting) cartFile = {};   //over a network: blank on both computers, and not kept
   std::vector<u8> memory(size, 0xff);
-  auto existing = file::read(cartFile);
+  auto existing = cartFile ? file::read(cartFile) : std::vector<u8>{};
   if(!existing.empty()) memcpy(memory.data(), existing.data(), min(existing.size(), memory.size()));
   ramCart->append("ram.cart", memory);
   return ramCart;

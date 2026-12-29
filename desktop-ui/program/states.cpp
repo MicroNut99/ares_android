@@ -22,6 +22,7 @@ auto Program::stateSave(u32 slot) -> bool {
 auto Program::stateLoad(u32 slot) -> bool {
   Program::Guard guard;
   if(!emulator) return false;
+  if(netplay.active()) { showMessage("Not while playing over the network"); return false; }
 
   //Store current state for undo
   auto undoLocation = emulator->locate(emulator->game->location, {".blu"}, settings.paths.saves);
@@ -61,6 +62,7 @@ auto Program::undoStateSave() -> bool {
 auto Program::undoStateLoad() -> bool {
   Program::Guard guard;
   if(!emulator) return false;
+  if(netplay.active()) { showMessage("Not while playing over the network"); return false; }
 
   auto undoLocation = emulator->locate(emulator->game->location, ".blu", settings.paths.saves);
   auto memory = file::read(undoLocation);

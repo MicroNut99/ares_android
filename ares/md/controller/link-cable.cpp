@@ -22,7 +22,9 @@ static auto linkAlive(u32 pid) -> bool {
 }
 
 auto LinkCable::open(string name, s32 want) -> bool {
-  if(!shared) {   //(kept until the process ends)
+  if(shared && sharedName != name) shared = nullptr;   //(the old one stays mapped: another thread may be in it)
+  if(!shared) {
+    sharedName = name;
 #if defined(PLATFORM_WINDOWS)
     auto handle = CreateFileMappingA((HANDLE)-1, nullptr, 0x04 /* PAGE_READWRITE */, 0, sizeof(Shared), name);
     if(!handle) return false;
@@ -46,7 +48,7 @@ auto LinkCable::open(string name, s32 want) -> bool {
     driven = 0x007f; shared->side[me].count = 0;
     clock = published = 0;
     shared->side[me].time = 0;
-    detached = true; stillAt = ~0ull;
+    detached = true; stillAt = ~0ull; interrupt = thLow = false;
     active = true;
     return true;
   }
@@ -60,7 +62,7 @@ auto LinkCable::close() -> void {
 }
 
 auto LinkCable::plug(bool on) -> void {
-  if(getenv("ARES_LINK")) return;
+  if(getenv("ARES_LINK") || inSession) return;
   if(!on) return close();
   if(active) return;
 #if defined(PLATFORM_WINDOWS)
@@ -70,6 +72,28 @@ auto LinkCable::plug(bool on) -> void {
 #endif
   static bool once = false;
   if(!once) { once = true; atexit([] { linkCable.close(); }); }
+}
+
+auto LinkCable::session(string name, u32 console) -> bool {
+  if(!name) {
+    if(inSession) close();
+    inSession = false; patience = 200;
+    return true;
+  }
+  close();
+  if(!open(name, console - 1)) return false;
+  inSession = true;
+  patience = 15000;                     //(the two start and stop together: only a process that died is a pulled cable)
+  detached = false;                     //in step from the first clock on
+  shared->delta = 0;
+  return true;
+}
+
+auto LinkCable::hash() -> u32 {
+  u32 h = 0x811c9dc5;
+  for(u32 n : range(cpu.ram.size())) h = (h ^ cpu.ram[n]) * 0x01000193;
+  if(Mega32X()) for(u32 n : range(m32x.sdram.size())) h = (h ^ m32x.sdram[n]) * 0x01000193;
+  return h;
 }
 
 auto LinkCable::environment() -> void {
@@ -101,6 +125,7 @@ auto LinkCable::wait() -> void {
     if(stillAt == ~0ull) { stillAt = time; return; }   //(first look: does it move?)
     align(time); detached = false;
   }
+  if(!other.pid && !inSession) { detached = true; stillAt = time; return; }
   auto behind = [&]() -> s64 {
     s64 delta = shared->delta.load(std::memory_order_acquire);
     return clock - (s64)time - (me ? -delta : delta);
@@ -110,7 +135,7 @@ auto LinkCable::wait() -> void {
   waits++;
   u32 n = 0; u64 last = time, since = 0;
   while(behind() > 0) {
-    if(!other.pid) { detached = true; stillAt = time; return; }
+    if(!other.pid && !inSession) { detached = true; stillAt = time; return; }
     if(++n >= 200) {
       std::this_thread::yield();
       if((n & 63) == 0) {
@@ -125,6 +150,7 @@ auto LinkCable::wait() -> void {
 
 auto LinkCable::drive(n8 control, n8 latch) -> void {
   wait();
+  if(interrupt != (bool)control.bit(7)) { interrupt = control.bit(7); thLow = false; if(interrupt && !detached) { u32 now = other(clock); thLow = now & 0x2000 && !(now & 0x20); } }
   u32 lines = (u32)(latch & 0x7f) | (u32)(control & 0x7f) << 8;
   if(lines == driven) return;
   driven = lines;
@@ -135,17 +161,30 @@ auto LinkCable::drive(n8 control, n8 latch) -> void {
   side.count.store(n + 1, std::memory_order_release);
 }
 
-auto LinkCable::lines() -> n8 {
-  wait();
-  if(detached) return 0x7f;
+auto LinkCable::other(s64 time) -> u32 {
   auto& side = shared->side[!me];
   s64 delta = shared->delta.load(std::memory_order_acquire); if(me) delta = -delta;
-  u32 other = 0x007f, mine = driven;
   u32 count = side.count.load(std::memory_order_acquire);
   for(u32 n = count; n > 0 && count - n < Changes; n--) {   //(the other is at most one change past this console's time)
     auto& change = side.change[(n - 1) % Changes];
-    if((s64)change.time.load() + delta < clock) { other = change.lines; break; }
+    if((s64)change.time.load() + delta < time) return change.lines;
   }
+  return 0x007f;
+}
+
+auto LinkCable::edges() -> void {
+  wait();
+  if(detached) return;
+  u32 lines = other(clock);
+  bool low = lines & 0x2000 && !(lines & 0x20);
+  if(low && !thLow) vdp.irq.external.pending = 1;
+  thLow = low;
+}
+
+auto LinkCable::lines() -> n8 {
+  wait();
+  if(detached) return 0x7f;
+  u32 other = this->other(clock), mine = driven;
   u32 v = other & 0x7f, c = other >> 8 & 0x7f, m = mine >> 8 & 0x7f;
   if(c & m & 0x0f) fights++;
   u32 r = 0x7f;

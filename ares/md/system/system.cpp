@@ -60,6 +60,9 @@ auto option(string name, string value) -> bool {
 
 auto linkCableSide() -> u32 { return linkCable.side(); }
 auto linkCableConnected() -> bool { return linkCable.connected(); }
+auto linkCableSession(string name, u32 console) -> bool { return linkCable.session(name, console); }
+auto linkCableUser() -> u8* { return linkCable.user(); }
+auto linkCableHash() -> u32 { return linkCable.hash(); }
 
 Random random;
 Scheduler scheduler;

@@ -134,6 +134,7 @@ struct Settings : Markup::Node {
     string ramCartLauncher;           //EverDrive PRO: a launcher ROM (EDCD.32X) booted from the cart first - the cartridge boot
     string sdCard;                    //the EverDrive's SD card: a folder (the PRO's MCU, the X7), or a card image (the X7)
     bool linkCable = false;           //controller port 2 joined to another ares window's (two consoles, one computer)
+    string linkAddress;               //the other player's computer, last joined
     bool realHardwareTiming = false;  //32X: the console's own speed (the timing probe's numbers), not upstream's
   } megadrive;
 };
@@ -272,6 +273,7 @@ struct EmulatorSettings : VerticalLayout {
 struct OptionSettings : VerticalLayout {
   auto construct() -> void;
   auto refreshRamCart() -> void;
+  auto refreshNet() -> void;
   Label commonSettingsLabel{this, Size{~0, 0}, 5};
     HorizontalLayout rewindLayout{this, Size{~0, 0}, 5};
       CheckLabel rewind{&rewindLayout, Size{0, 0}, 5};
@@ -319,6 +321,14 @@ struct OptionSettings : VerticalLayout {
     HorizontalLayout megaDriveLinkLayout{this, Size{~0, 0}, 5};
       CheckLabel megaDriveLinkOption{&megaDriveLinkLayout, Size{0, 0}, 5};
       Label megaDriveLinkHint{&megaDriveLinkLayout, Size{0, layoutVertSize}};
+    HorizontalLayout megaDriveNetLayout{this, Size{~0, 0}, 5};
+      Label megaDriveNetLabel{&megaDriveNetLayout, Size{0, 0}, 5};
+      Button megaDriveNetHost{&megaDriveNetLayout, Size{0, 0}, 5};
+      Button megaDriveNetJoin{&megaDriveNetLayout, Size{0, 0}, 5};
+      LineEdit megaDriveNetAddress{&megaDriveNetLayout, Size{160_sx, 0}, 5};
+      Button megaDriveNetStop{&megaDriveNetLayout, Size{0, 0}, 5};
+    HorizontalLayout megaDriveNetStatusLayout{this, Size{~0, 0}, 5};
+      Label megaDriveNetStatus{&megaDriveNetStatusLayout, Size{~0, layoutVertSize}};
     HorizontalLayout megaDriveLauncherLayout{this, Size{~0, 0}, 5};
       Label megaDriveLauncherLabel{&megaDriveLauncherLayout, Size{0, 0}, 5};
       LineEdit megaDriveLauncherPath{&megaDriveLauncherLayout, Size{~0, 0}, 5};

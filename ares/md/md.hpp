@@ -35,6 +35,9 @@ namespace ares::MegaDrive {
   auto option(string name, string value) -> bool;
   auto linkCableSide() -> u32;        //0 no link cable, else console 1 or 2 (controller/link-cable.hpp)
   auto linkCableConnected() -> bool;
+  auto linkCableSession(string name, u32 console) -> bool;  //(desktop-ui/program/netplay.cpp)
+  auto linkCableUser() -> u8*;
+  auto linkCableHash() -> u32;
 
   enum : u32 {
     Byte = 0,

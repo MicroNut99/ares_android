@@ -69,6 +69,8 @@ struct Program : ares::Platform {
   bool gameBrowserWindowConstructed = false;
   bool toolsWindowConstructed = false;
 
+  string location;       //this executable
+  string linkCompanion;  //"<session>,<console>": the unseen second console of a game over the network (netplay.hpp)
   string startSystem;
   string startShader;
   string startSaveStateSlot;

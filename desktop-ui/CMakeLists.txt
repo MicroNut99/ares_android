@@ -6,6 +6,7 @@ add_executable(
   emulator/emulator.cpp
   game-browser/game-browser.cpp
   program/program.cpp
+  program/netplay.cpp
   presentation/presentation.cpp
   settings/settings.cpp
   tools/tools.cpp
@@ -27,6 +28,7 @@ set_source_files_properties(
   emulator/emulator.cpp
   game-browser/game-browser.cpp
   program/program.cpp
+  program/netplay.cpp
   presentation/presentation.cpp
   settings/settings.cpp
   tools/tools.cpp

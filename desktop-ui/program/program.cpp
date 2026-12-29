@@ -83,12 +83,18 @@ auto Program::emulatorRunLoop(uintptr_t) -> void {
       continue;
     }
 
-    bool defocused = settings.input.defocus == "Pause" && !linkCableSide() && !ruby::video.fullScreen() && !presentation.focused();
+    bool defocused = settings.input.defocus == "Pause" && !netplay.active() && !linkCableSide() && !ruby::video.fullScreen() && !presentation.focused();
 
     if(!emulator || (paused && !program.requestFrameAdvance) || defocused) {
       ruby::audio.clear();
       nall::GDB::server.updateLoop();
       usleep(20 * 1000);
+      continue;
+    }
+
+    if(netplay.active() && !netplay.frame()) {   //(both players' buttons for this frame: not here yet)
+      nall::GDB::server.updateLoop();
+      netplay.idle();
       continue;
     }
 
@@ -109,9 +115,11 @@ auto Program::emulatorRunLoop(uintptr_t) -> void {
       emulator->root->unserialize(state);
     }
 
+    if(netplay.active()) netplay.ran();
+
     nall::GDB::server.updateLoop();
 
-    if(settings.general.autoSaveMemory) {
+    if(settings.general.autoSaveMemory && !netplay.active()) {
       static u64 previousTime = chrono::timestamp();
       u64 currentTime = chrono::timestamp();
       if(currentTime - previousTime >= 30) {
@@ -128,6 +136,7 @@ auto Program::emulatorRunLoop(uintptr_t) -> void {
 }
 
 auto Program::main() -> void {
+  if(!Application::modal() || linkCompanion) netplay.main();
   if(Application::modal()) {
     ruby::audio.clear();
     return;

@@ -48,8 +48,30 @@ console 2, played with those of *Controller Port 2*. Both are heard and played a
 says which console a window is and whether the other answers. The second window keeps its own cart file. A window that
 is paused counts as a pulled cable until it goes on. Each window can have a sound output of its own (Settings > Audio).
 
-Made for OutRun CD32X V39 (which polls the port). Not modelled: the port's serial mode, and the External interrupt on
-TH, which D32XR's DOOM needs. Headless: `ARES_LINK=<name>:1` and `:2`, one for each process.
+Headless: `ARES_LINK=<name>:1` and `:2`, one for each process. Games that take the port's TH interrupt (D32XR's link code)
+get it. Not modelled: the port's serial (UART) mode.
+
+### Link cable over the network: two computers
+
+**Settings > Options > Link cable over the network**: *Host*, *Join*, *Stop*. For Mega Drive and 32X cartridges (not games
+that need the Sega CD).
+
+1. Both: the same ares and the same game, loaded.
+2. One presses **Host**: the line under the buttons shows this computer's addresses.
+3. The other types that address and presses **Join**. The game starts anew on both, each player at a console of their own,
+   with the controls of *Controller Port 1*.
+
+UDP port 32320 at the host. In one house: the host's local address, and ares let through the firewall. Over the internet:
+a private network such as Tailscale on both (its 100.x address), or that port forwarded in the host's router. The two
+computers speak to each other alone; the other player sees your address.
+
+How it works (`desktop-ui/program/netplay.cpp`): the cable's signals do not travel. Each computer runs both consoles, the
+other player's in a second ares process that is not seen, and only the buttons travel. So each computer does twice the
+work, a button counts a few frames after it was pressed (half the round trip and two frames; the status line shows it),
+and both wait when the line stops. Every 64 frames the two computers compare the consoles' memories and say so if they
+differ. The host's timing, cart and region settings hold on both; the cart starts blank and nothing is saved; no save
+states, rewind, run-ahead, reset or cheats meanwhile. If a player leaves or the line is dead for 10 seconds, the game goes
+on alone, as with the cable pulled. Command line: `--link-host`, `--link-join <address>`.
 
 ## Mega EverDrive PRO (16 MB)
 
