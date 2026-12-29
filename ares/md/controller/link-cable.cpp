@@ -43,7 +43,7 @@ auto LinkCable::open(string name, s32 want) -> bool {
     if(want < 0 && pid && linkAlive(pid)) continue;
     if(!shared->side[n].pid.compare_exchange_strong(pid, linkProcess())) continue;
     me = n;
-    shared->side[me].lines = 0x007f;
+    driven = 0x007f; shared->side[me].count = 0;
     clock = published = 0;
     shared->side[me].time = 0;
     detached = true; stillAt = ~0ull;
@@ -56,7 +56,6 @@ auto LinkCable::open(string name, s32 want) -> bool {
 auto LinkCable::close() -> void {
   if(!active) return;
   active = false;
-  shared->side[me].lines = 0x007f;
   shared->side[me].pid = 0;
 }
 
@@ -106,11 +105,11 @@ auto LinkCable::wait() -> void {
     s64 delta = shared->delta.load(std::memory_order_acquire);
     return clock - (s64)time - (me ? -delta : delta);
   };
-  if(behind() <= SLACK) return;
+  if(behind() <= 0) return;
   if(behind() > FAR && patience < 1000) { align(time); return; }
   waits++;
   u32 n = 0; u64 last = time, since = 0;
-  while(behind() > SLACK) {
+  while(behind() > 0) {
     if(!other.pid) { detached = true; stillAt = time; return; }
     if(++n >= 200) {
       std::this_thread::yield();
@@ -126,13 +125,27 @@ auto LinkCable::wait() -> void {
 
 auto LinkCable::drive(n8 control, n8 latch) -> void {
   wait();
-  shared->side[me].lines.store((u32)(latch & 0x7f) | (u32)(control & 0x7f) << 8, std::memory_order_release);
+  u32 lines = (u32)(latch & 0x7f) | (u32)(control & 0x7f) << 8;
+  if(lines == driven) return;
+  driven = lines;
+  auto& side = shared->side[me];
+  u32 n = side.count.load(std::memory_order_relaxed);
+  side.change[n % Changes].time = clock;
+  side.change[n % Changes].lines = lines;
+  side.count.store(n + 1, std::memory_order_release);
 }
 
 auto LinkCable::lines() -> n8 {
   wait();
   if(detached) return 0x7f;
-  u32 other = shared->side[!me].lines.load(std::memory_order_acquire), mine = shared->side[me].lines;
+  auto& side = shared->side[!me];
+  s64 delta = shared->delta.load(std::memory_order_acquire); if(me) delta = -delta;
+  u32 other = 0x007f, mine = driven;
+  u32 count = side.count.load(std::memory_order_acquire);
+  for(u32 n = count; n > 0 && count - n < Changes; n--) {   //(the other is at most one change past this console's time)
+    auto& change = side.change[(n - 1) % Changes];
+    if((s64)change.time.load() + delta < clock) { other = change.lines; break; }
+  }
   u32 v = other & 0x7f, c = other >> 8 & 0x7f, m = mine >> 8 & 0x7f;
   if(c & m & 0x0f) fights++;
   u32 r = 0x7f;
