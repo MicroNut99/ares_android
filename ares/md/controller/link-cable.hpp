@@ -44,6 +44,7 @@ private:
   std::atomic<bool> detached{true};
   u64 stillAt = ~0ull;
   u32 patience = 200;                   //ms
-  u64 accesses = 0, waits = 0, fights = 0;
+  u64 accesses = 0, waits = 0, fights = 0, flips = 0;
+  u32 noise = 0, noiseSeed = 0;         //ARES_LINK_NOISE=n: about one read in n finds a line wrong (a driver's resends tested)
 };
 extern LinkCable linkCable;

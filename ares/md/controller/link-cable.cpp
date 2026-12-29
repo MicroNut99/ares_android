@@ -79,6 +79,7 @@ auto LinkCable::environment() -> void {
   if(!colon || (colon[1] != '1' && colon[1] != '2')) { fprintf(stderr, "[link cable] ARES_LINK=<name>:<1|2>\n"); return; }
   string name = e; name.resize((u32)(colon - e));
   if(!open(name, colon[1] - '1')) { fprintf(stderr, "[link cable] %s: no\n", (const char*)name); return; }
+  if(auto n = getenv("ARES_LINK_NOISE")) noise = atoi(n), noiseSeed = 12345 + me;
   patience = 30000;                     //(two scripts side by side: in step, however slow the computer)
   auto start = chrono::millisecond();
   while(!shared->side[!me].pid && chrono::millisecond() - start < 20000) usleep(1000);
@@ -86,8 +87,9 @@ auto LinkCable::environment() -> void {
   shared->delta = 0;
   fprintf(stderr, "[link cable] console %u, %s\n", me + 1, detached ? "nobody at the other end" : "connected");
   atexit([] {
-    fprintf(stderr, "[link cable] console %u: %llu port accesses, %llu waits, %llu line fights\n", linkCable.me + 1,
-      (unsigned long long)linkCable.accesses, (unsigned long long)linkCable.waits, (unsigned long long)linkCable.fights);
+    fprintf(stderr, "[link cable] console %u: %llu port accesses, %llu waits, %llu line fights, %llu reads spoilt\n", linkCable.me + 1,
+      (unsigned long long)linkCable.accesses, (unsigned long long)linkCable.waits, (unsigned long long)linkCable.fights,
+      (unsigned long long)linkCable.flips);
     linkCable.close();
   });
 }
@@ -151,5 +153,9 @@ auto LinkCable::lines() -> n8 {
   u32 r = 0x7f;
   for(u32 b : {0, 1, 2, 3}) if(c & 1 << b && !(v & 1 << b)) r &= ~(1 << b);   //undriven lines are pulled up
   if(c & 0x20 && !(v & 0x20)) r &= ~0x40;                                      //its TR is our TH
+  if(noise) {   //one of the six lines read wrong, the same reads in every run
+    noiseSeed = noiseSeed * 1103515245 + 12345;
+    if((noiseSeed >> 8) % noise == 0) { static const u8 line[6] = {1, 2, 4, 8, 0x20, 0x40}; r ^= line[(noiseSeed >> 4) % 6]; flips++; }
+  }
   return r;
 }

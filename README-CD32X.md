@@ -49,7 +49,12 @@ says which console a window is and whether the other answers. The second window 
 is paused counts as a pulled cable until it goes on. Each window can have a sound output of its own (Settings > Audio).
 
 Made for OutRun CD32X V39 (which polls the port). Not modelled: the port's serial mode, and the External interrupt on
-TH, which D32XR's DOOM needs. Headless: `ARES_LINK=<name>:1` and `:2`, one for each process.
+TH, which D32XR's DOOM needs. Headless: `ARES_LINK=<name>:1` and `:2`, one for each process; `ARES_LINK_NOISE=<n>`
+spoils one of the lines in about one read of n, to test a driver's checks and resends (each process says at its end how
+many reads were spoilt, and how often both consoles drove a data line). DevilutionX_32X_SDFX kit 61's link test runs on it.
+
+The EverDrive PRO's TIMER register (`0xA130D6`) counts milliseconds, as krikzz's `base_io.sv` does (until 29 Dec 2026
+ares stepped it at each read).
 
 ## Mega EverDrive PRO (16 MB)
 

@@ -86,6 +86,7 @@ struct CPU : M68000, Thread {
   } state;
 
   int cyclesUntilFullSync = 0;
+  u64 uptime = 0;   //the 68000's cycles since the program started (the EverDrive PRO's ms timer)
   int minCyclesBetweenSyncs = 0;
 };
 
