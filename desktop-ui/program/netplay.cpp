@@ -352,6 +352,17 @@ auto Netplay::ran() -> void {
 
 //what the player holds now: the controls of Controller Port 1
 auto Netplay::sample() -> u16 {
+  //ARES_NET_PRESS=<frame>:<buttons, hex>,... (the tests: held from that frame on)
+  static const string pressed = getenv("ARES_NET_PRESS") ? getenv("ARES_NET_PRESS") : "";
+  if(pressed) {
+    static const auto script = nall::split(pressed, ",");
+    u16 held = 0;
+    for(auto& entry : script) {
+      auto part = nall::split(entry, ":");
+      if(part.size() == 2 && part[0].natural() <= localHave) held = part[1].hex();
+    }
+    return held;
+  }
   if(settings.input.defocus != "Allow" && !ruby::video.fullScreen() && !presentation.focused()) return 0;
   lock_guard<recursive_mutex> inputLock(program.inputMutex);
   u16 held = 0;

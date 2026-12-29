@@ -9,6 +9,7 @@ using namespace hiro;
 #include <nall/gdb/server.hpp>
 #include <mia/mia.hpp>
 
+#include <thread>
 #include <nall/instance.hpp>
 #include <nall/encode/png.hpp>
 #include <nall/encode/wav.hpp>
