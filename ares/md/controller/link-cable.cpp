@@ -48,7 +48,7 @@ auto LinkCable::open(string name, s32 want) -> bool {
     driven = 0x007f; shared->side[me].count = 0;
     clock = published = 0;
     shared->side[me].time = 0;
-    detached = true; stillAt = ~0ull; interrupt = thLow = false;
+    detached = true; stillAt = ~0ull; interrupt = thLow = false; seen = 0;
     active = true;
     return true;
   }
@@ -152,7 +152,13 @@ auto LinkCable::wait() -> void {
 
 auto LinkCable::drive(n8 control, n8 latch) -> void {
   wait();
-  if(interrupt != (bool)control.bit(7)) { interrupt = control.bit(7); thLow = false; if(interrupt && !detached) { u32 now = other(clock); thLow = now & 0x2000 && !(now & 0x20); } }
+  if(interrupt != (bool)control.bit(7)) {
+    //the I/O chip's HL output to the VDP is TH gated by TH-INT: switched on with TH low already, HL falls now. D32XR's link needs
+    //it: it switches TH-INT off while it sends, and the other console may have pulled TH low meanwhile and waits for the answer
+    interrupt = control.bit(7);
+    if(!detached) follow();
+    if(interrupt && !detached && thLow) vdp.irq.external.pending = 1;
+  }
   u32 lines = (u32)(latch & 0x7f) | (u32)(control & 0x7f) << 8;
   if(lines == driven) return;
   driven = lines;
@@ -177,10 +183,27 @@ auto LinkCable::other(s64 time) -> u32 {
 auto LinkCable::edges() -> void {
   wait();
   if(detached) return;
-  u32 lines = other(clock);
-  bool low = lines & 0x2000 && !(lines & 0x20);
-  if(low && !thLow) vdp.irq.external.pending = 1;
-  thLow = low;
+  if(follow()) vdp.irq.external.pending = 1;
+}
+
+//the other's changes since the last look, each in turn: a pulse shorter than INTERRUPT counts too (D32XR's sender holds TH
+//high for 117 clocks between two nibbles). True: TH fell
+auto LinkCable::follow() -> bool {
+  auto& side = shared->side[!me];
+  s64 delta = shared->delta.load(std::memory_order_acquire); if(me) delta = -delta;
+  u32 count = side.count.load(std::memory_order_acquire);
+  if(count < seen) seen = 0, thLow = false;                //(it plugged in anew)
+  if(count - seen > Changes / 2) seen = count - Changes / 2;
+  bool fell = false;
+  for(; seen < count; seen++) {
+    auto& change = side.change[seen % Changes];
+    if((s64)change.time.load() + delta >= clock) break;
+    u32 lines = change.lines;
+    bool low = lines & 0x2000 && !(lines & 0x20);
+    if(low && !thLow) fell = true;
+    thLow = low;
+  }
+  return fell;
 }
 
 auto LinkCable::lines() -> n8 {

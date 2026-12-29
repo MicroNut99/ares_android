@@ -48,7 +48,8 @@ console 2, played with those of *Controller Port 2*. Both are heard and played a
 says which console a window is and whether the other answers. The second window keeps its own cart file. A window that
 is paused counts as a pulled cable until it goes on. Each window can have a sound output of its own (Settings > Audio).
 
-Made for OutRun CD32X V39 (which polls the port). Games that take the port's TH interrupt (D32XR's link code) get it.
+Made for OutRun CD32X V39 (which polls the port). Games that take the port's TH interrupt (D32XR's link code) get it:
+DOOM32X_SDFX V22's co-op runs between two consoles (29 Dec 2026).
 Not modelled: the port's serial (UART) mode. Headless: `ARES_LINK=<name>:1` and `:2`, one for each process;
 `ARES_LINK_NOISE=<n>` spoils one of the lines in about one read of n, to test a driver's checks and resends (each process
 says at its end how many reads were spoilt, and how often both consoles drove a data line). DevilutionX_32X_SDFX kit 61's
@@ -69,7 +70,8 @@ that need the Sega CD).
 
 UDP port 32320 at the host. In one house: the host's local address, and ares let through the firewall. Over the internet:
 a private network such as Tailscale on both (its 100.x address), or that port forwarded in the host's router. The two
-computers speak to each other alone; the other player sees your address.
+computers speak to each other alone; the other player sees your address. A game that reads the EverDrive's SD card (DOOM32X_SDFX):
+each computer needs the same files in its own card folder; ares does not compare them.
 
 How it works (`desktop-ui/program/netplay.cpp`): the cable's signals do not travel. Each computer runs both consoles, the
 other player's in a second ares process that is not seen, and only the buttons travel. So each computer does twice the
@@ -262,8 +264,9 @@ voice. ares models it as the rbf model `doomsfx` - the C definition the RTL equa
   copy the file 8 KB at a time into the cart's 512 KB SRAM chip (the MCU's `0x1000000`, a ring), the core reads it
   through a queue of 128 words and not while the MCU has the chip, at 22,050 or 44,100 Hz. Status word 8
   (`0x3FFE10`): the ring's place; word 9: the samples held for an empty queue.
-- **The `.rbf` is known by its SHA-256**, kit 3 (DOOM32X_SDFX V11-V15), kit 4, kit 5 and kit 6 (DOOM32X_SDFX V18 / V19,
-  OpenLara32X_SDFX V4): no `.ares` sidecar. One model serves them all and says kit 6 to the game.
+- **The `.rbf` is known by its SHA-256**, kit 3 (DOOM32X_SDFX V11-V15), kit 4, kit 5, kit 6 (DOOM32X_SDFX V18 / V19,
+  OpenLara32X_SDFX V4) and kit 7 (DOOM32X_SDFX V20 on: 8-bit music, a queue of 256 words): no `.ares` sidecar. One model
+  serves them all and says kit 7 to the game.
 - **To run a game**: the EverDrive PRO as the cart, the game's folder as the card (`--sdcard <the folder that holds
   DOOM32X_SDFX/>`, or `ARES_EDIO_SD`), the `.32x` with `mega-pro.rbf` beside it as the game. Headless:
   `ARES_32X_TIMING=console ares-headless --machine 32x --game <.32x> --ramcart-type everdrive --ramcart-boot <.32x>

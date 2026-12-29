@@ -197,6 +197,8 @@ auto Netplay::begin() -> void {
       "--setting", string{"MegaDrive/RealHardwareTiming=", flag(s.megadrive.realHardwareTiming)},
       "--setting", string{"General/ForceInterpreter=", flag(s.general.forceInterpreter)},
       "--setting", string{"Boot/Prefer=", s.boot.prefer},
+      "--setting", string{"MegaDrive/SDCard=", s.megadrive.sdCard},          //(this computer's own card folder)
+      "--setting", string{"MegaDrive/RAMCartLauncher=", s.megadrive.ramCartLauncher},
       "--setting", string{"Paths/Saves=", scratch, "-b/"},
       game);
     state = State::Running;

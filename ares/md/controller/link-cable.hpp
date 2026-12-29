@@ -44,11 +44,13 @@ private:
   auto publish() -> void { published = clock; shared->side[me].time.store(clock, std::memory_order_release); }
   auto wait() -> void;
   auto edges() -> void;
+  auto follow() -> bool;
   auto other(s64 time) -> u32;          //what the other end drove before `time` (this console's clock)
   auto align(u64 other) -> void { s64 d = (s64)(clock - other); shared->delta.store(me ? -d : d, std::memory_order_release); }
 
   Shared* shared = nullptr;
   u32 me = 0, driven = 0x007f;
+  u32 seen = 0;                         //the other's changes looked at for TH
   bool inSession = false, thLow = false;
   string sharedName;
   s64 clock = 0, published = 0;
