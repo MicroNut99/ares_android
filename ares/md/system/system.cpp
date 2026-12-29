@@ -52,8 +52,14 @@ auto option(string name, string value) -> bool {
   if(name == "32X Timing") {   //"console": the 32X as the console runs it (README-CD32X.md "Console timing"); "off"
     m32x.setTiming(value);
   }
+  if(name == "Link Cable") {   //at controller port 2, to another ares window (controller/link-cable.hpp)
+    linkCable.plug(value.boolean());
+  }
   return true;
 }
+
+auto linkCableSide() -> u32 { return linkCable.side(); }
+auto linkCableConnected() -> bool { return linkCable.connected(); }
 
 Random random;
 Scheduler scheduler;

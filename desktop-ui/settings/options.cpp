@@ -160,6 +160,16 @@ auto OptionSettings::construct() -> void {
   megaDriveRamCartLayout.setAlignment(1).setPadding(12_sx, 0);
     megaDriveRamCartHint.setText("16 MB RAM cart for CD32X discs: the paged 16MB-PCB-CD32X, a Mega EverDrive PRO or X7 (the X7: unproven past its mapper). Carts 1-9 are files in Systems. Applies at next load").setFont(Font().setSize(7.0)).setForegroundColor(SystemColor::Sublabel);
 
+  //the link cable: two ares windows, two consoles (ares/md/controller/link-cable.hpp)
+  megaDriveLinkOption.setText("Link cable (two ares windows)").setChecked(settings.megadrive.linkCable).onToggle([&] {
+    settings.megadrive.linkCable = megaDriveLinkOption.checked();
+    #ifdef CORE_MD
+    ares::MegaDrive::option("Link Cable", settings.megadrive.linkCable);
+    #endif
+  });
+  megaDriveLinkLayout.setAlignment(1).setPadding(12_sx, 0);
+    megaDriveLinkHint.setText("Joins controller port 2 of two ares windows. Tick it in both, then load the game in both. The first window is console 1 (Controller Port 1's controls), the second console 2 (Controller Port 2's controls)").setFont(Font().setSize(7.0)).setForegroundColor(SystemColor::Sublabel);
+
   //the cartridge boot: a launcher ROM (EDCD.32X) in the EverDrive, booted before the disc, as the console does it
   megaDriveLauncherLabel.setText("EverDrive launcher");
   megaDriveLauncherPath.setEditable(false).setText(settings.megadrive.ramCartLauncher);

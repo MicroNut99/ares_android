@@ -1,77 +1,138 @@
-#include <cstdlib>
-#include <cstdio>
-#include <ctime>
-#if !defined(_WIN32)
-#include <fcntl.h>
-#include <sched.h>
-#include <sys/mman.h>
-#include <unistd.h>
-#endif
-
 LinkCable linkCable;
 
-auto LinkCable::open() -> void {
-#if !defined(_WIN32)
-  auto e = getenv("ARES_LINK");
-  if(side || !e) return;
-  auto colon = strrchr(e, ':');
-  if(!colon || (colon[1] != '1' && colon[1] != '2')) { fprintf(stderr, "[link cable] ARES_LINK=<file>:<1|2>\n"); return; }
-  char path[1024]; snprintf(path, sizeof path, "%.*s", (int)(colon - e), e);
-  int fd = ::open(path, O_RDWR | O_CREAT, 0600);
-  if(fd < 0 || ftruncate(fd, sizeof(Side) * 2)) { fprintf(stderr, "[link cable] %s: no\n", path); return; }
-  auto p = mmap(nullptr, sizeof(Side) * 2, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-  ::close(fd);
-  if(p == MAP_FAILED) return;
-  me = colon[1] - '1';
-  side = (Side*)p;
-  side[me].time = 0; side[me].lines = 0x007f;
-  __atomic_store_n(&side[me].state, 1u, __ATOMIC_RELEASE);
-  time_t t0 = time(nullptr);
-  while(__atomic_load_n(&side[!me].state, __ATOMIC_ACQUIRE) != 1) {
-    usleep(1000);
-    if(time(nullptr) - t0 > 20) { fprintf(stderr, "[link cable] nobody at the other end\n"); dead = true; break; }
-  }
-  fprintf(stderr, "[link cable] side %u on port 2\n", me + 1);
-  static bool once = false; if(!once) { once = true; atexit([] { linkCable.close(); }); }
+static auto linkProcess() -> u32 {
+#if defined(PLATFORM_WINDOWS)
+  return (u32)GetCurrentProcessId();
+#else
+  return (u32)getpid();
 #endif
+}
+
+static auto linkAlive(u32 pid) -> bool {
+#if defined(PLATFORM_WINDOWS)
+  auto handle = OpenProcess(0x1000 /* QUERY_LIMITED_INFORMATION */, 0, pid);
+  if(!handle) return false;
+  unsigned long code = 0;
+  bool alive = GetExitCodeProcess(handle, &code) && code == 259 /* STILL_ACTIVE */;
+  CloseHandle(handle);
+  return alive;
+#else
+  return kill((pid_t)pid, 0) == 0 || errno == EPERM;
+#endif
+}
+
+auto LinkCable::open(string name, s32 want) -> bool {
+  if(!shared) {   //(kept until the process ends)
+#if defined(PLATFORM_WINDOWS)
+    auto handle = CreateFileMappingA((HANDLE)-1, nullptr, 0x04 /* PAGE_READWRITE */, 0, sizeof(Shared), name);
+    if(!handle) return false;
+    shared = (Shared*)MapViewOfFile(handle, 0x0006 /* read, write */, 0, 0, sizeof(Shared));
+    if(!shared) return false;
+#else
+    int fd = ::open(name, O_RDWR | O_CREAT, 0600);
+    if(fd < 0) return false;
+    auto p = ftruncate(fd, sizeof(Shared)) ? MAP_FAILED : mmap(nullptr, sizeof(Shared), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    ::close(fd);
+    if(p == MAP_FAILED) return false;
+    shared = (Shared*)p;
+#endif
+  }
+  for(u32 n : range(2)) {
+    if(want >= 0 && (s32)n != want) continue;
+    u32 pid = shared->side[n].pid;
+    if(want < 0 && pid && linkAlive(pid)) continue;
+    if(!shared->side[n].pid.compare_exchange_strong(pid, linkProcess())) continue;
+    me = n;
+    shared->side[me].lines = 0x007f;
+    clock = published = 0;
+    shared->side[me].time = 0;
+    detached = true; stillAt = ~0ull;
+    active = true;
+    return true;
+  }
+  return false;   //two windows have it already
 }
 
 auto LinkCable::close() -> void {
-  if(!side) return;
-  __atomic_store_n(&side[me].state, 2u, __ATOMIC_RELEASE);
-  fprintf(stderr, "[link cable] side %u: %llu port accesses, %llu waits, %llu line fights\n", me + 1,
-    (unsigned long long)accesses, (unsigned long long)waits, (unsigned long long)fights);
-  side = nullptr;
+  if(!active) return;
+  active = false;
+  shared->side[me].lines = 0x007f;
+  shared->side[me].pid = 0;
+}
+
+auto LinkCable::plug(bool on) -> void {
+  if(getenv("ARES_LINK")) return;
+  if(!on) return close();
+  if(active) return;
+#if defined(PLATFORM_WINDOWS)
+  open("Local\\ares-link-cable", -1);
+#else
+  open({"/tmp/ares-link-cable-", (u32)getuid()}, -1);
+#endif
+  static bool once = false;
+  if(!once) { once = true; atexit([] { linkCable.close(); }); }
+}
+
+auto LinkCable::environment() -> void {
+  auto e = getenv("ARES_LINK");
+  if(active || !e) return;
+  auto colon = strrchr(e, ':');
+  if(!colon || (colon[1] != '1' && colon[1] != '2')) { fprintf(stderr, "[link cable] ARES_LINK=<name>:<1|2>\n"); return; }
+  string name = e; name.resize((u32)(colon - e));
+  if(!open(name, colon[1] - '1')) { fprintf(stderr, "[link cable] %s: no\n", (const char*)name); return; }
+  patience = 30000;                     //(two scripts side by side: in step, however slow the computer)
+  auto start = chrono::millisecond();
+  while(!shared->side[!me].pid && chrono::millisecond() - start < 20000) usleep(1000);
+  detached = !shared->side[!me].pid;
+  shared->delta = 0;
+  fprintf(stderr, "[link cable] console %u, %s\n", me + 1, detached ? "nobody at the other end" : "connected");
+  atexit([] {
+    fprintf(stderr, "[link cable] console %u: %llu port accesses, %llu waits, %llu line fights\n", linkCable.me + 1,
+      (unsigned long long)linkCable.accesses, (unsigned long long)linkCable.waits, (unsigned long long)linkCable.fights);
+    linkCable.close();
+  });
 }
 
 auto LinkCable::wait() -> void {
-#if !defined(_WIN32)
   publish(); accesses++;
-  if(dead) return;
-  if(__atomic_load_n(&side[!me].time, __ATOMIC_ACQUIRE) + SLACK >= clock) return;
-  waits++;
-  u32 n = 0; time_t t0 = 0;
-  while(__atomic_load_n(&side[!me].time, __ATOMIC_ACQUIRE) + SLACK < clock) {
-    if(__atomic_load_n(&side[!me].state, __ATOMIC_ACQUIRE) != 1) { dead = true; return; }
-    if(++n < 200) continue;
-    sched_yield();
-    if((n & 0xffff) == 0) {
-      if(!t0) t0 = time(nullptr);
-      if(time(nullptr) - t0 > 30) { fprintf(stderr, "[link cable] the other end stands still\n"); dead = true; return; }
-    }
+  auto& other = shared->side[!me];
+  u64 time = other.time.load(std::memory_order_acquire);
+  if(detached) {
+    if(!other.pid || time == stillAt) return;
+    if(stillAt == ~0ull) { stillAt = time; return; }   //(first look: does it move?)
+    align(time); detached = false;
   }
-#endif
+  auto behind = [&]() -> s64 {
+    s64 delta = shared->delta.load(std::memory_order_acquire);
+    return clock - (s64)time - (me ? -delta : delta);
+  };
+  if(behind() <= SLACK) return;
+  if(behind() > FAR && patience < 1000) { align(time); return; }
+  waits++;
+  u32 n = 0; u64 last = time, since = 0;
+  while(behind() > SLACK) {
+    if(!other.pid) { detached = true; stillAt = time; return; }
+    if(++n >= 200) {
+      std::this_thread::yield();
+      if((n & 63) == 0) {
+        auto now = chrono::millisecond();
+        if(!since || time != last) { since = now; last = time; }
+        else if(now - since > patience) { detached = true; stillAt = time; return; }
+      }
+    }
+    time = other.time.load(std::memory_order_acquire);
+  }
 }
 
 auto LinkCable::drive(n8 control, n8 latch) -> void {
   wait();
-  __atomic_store_n(&side[me].lines, (u32)(latch & 0x7f) | (u32)(control & 0x7f) << 8, __ATOMIC_RELEASE);
+  shared->side[me].lines.store((u32)(latch & 0x7f) | (u32)(control & 0x7f) << 8, std::memory_order_release);
 }
 
 auto LinkCable::lines() -> n8 {
   wait();
-  if(dead) return 0x7f;
-  u32 other = __atomic_load_n(&side[!me].lines, __ATOMIC_ACQUIRE), mine = side[me].lines;
+  if(detached) return 0x7f;
+  u32 other = shared->side[!me].lines.load(std::memory_order_acquire), mine = shared->side[me].lines;
   u32 v = other & 0x7f, c = other >> 8 & 0x7f, m = mine >> 8 & 0x7f;
   if(c & m & 0x0f) fights++;
   u32 r = 0x7f;

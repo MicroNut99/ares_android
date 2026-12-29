@@ -133,6 +133,7 @@ struct Settings : Markup::Node {
     bool ramCartWriteProtect = false;
     string ramCartLauncher;           //EverDrive PRO: a launcher ROM (EDCD.32X) booted from the cart first - the cartridge boot
     string sdCard;                    //the EverDrive's SD card: a folder (the PRO's MCU, the X7), or a card image (the X7)
+    bool linkCable = false;           //controller port 2 joined to another ares window's (two consoles, one computer)
     bool realHardwareTiming = false;  //32X: the console's own speed (the timing probe's numbers), not upstream's
   } megadrive;
 };
@@ -315,6 +316,9 @@ struct OptionSettings : VerticalLayout {
       Button megaDriveRamCartCreate{&megaDriveRamCartLayout, Size{0, 0}};
       CheckLabel megaDriveRamCartWriteProtectOption{&megaDriveRamCartLayout, Size{0, 0}, 5};
       Label megaDriveRamCartHint{&megaDriveRamCartLayout, Size{0, layoutVertSize}};
+    HorizontalLayout megaDriveLinkLayout{this, Size{~0, 0}, 5};
+      CheckLabel megaDriveLinkOption{&megaDriveLinkLayout, Size{0, 0}, 5};
+      Label megaDriveLinkHint{&megaDriveLinkLayout, Size{0, layoutVertSize}};
     HorizontalLayout megaDriveLauncherLayout{this, Size{~0, 0}, 5};
       Label megaDriveLauncherLabel{&megaDriveLauncherLayout, Size{0, 0}, 5};
       LineEdit megaDriveLauncherPath{&megaDriveLauncherLayout, Size{~0, 0}, 5};

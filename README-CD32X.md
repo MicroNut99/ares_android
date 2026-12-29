@@ -39,6 +39,18 @@ runs with one creates it, or press **Create**. (A `RAM Cart 16 MB.ram` from the
 first build becomes cart 1.) Games that know only the 4 MB cart see its layout: after reset
 the 16 MB board shows pages 0 and 1, which is the 4 MB cart.
 
+### Link cable: two consoles in two windows
+
+**Settings > Options > Link cable (two ares windows)**, beside the RAM cart settings. It joins controller port 2 of two
+ares windows on one computer, as a Genesis "system link" cable joins two consoles. Tick it, open ares twice, load the
+game in both. The first window is console 1 and is played with the controls set for *Controller Port 1*; the second is
+console 2, played with those of *Controller Port 2*. Both are heard and played at once, focused or not; the status line
+says which console a window is and whether the other answers. The second window keeps its own cart file. A window that
+is paused counts as a pulled cable until it goes on. Each window can have a sound output of its own (Settings > Audio).
+
+Made for OutRun CD32X V39 (which polls the port). Not modelled: the port's serial mode, and the External interrupt on
+TH, which D32XR's DOOM needs. Headless: `ARES_LINK=<name>:1` and `:2`, one for each process.
+
 ## Mega EverDrive PRO (16 MB)
 
 The EverDrive PRO's extended SSF mapper with its write bit makes it 16 MB of RAM for a 32X

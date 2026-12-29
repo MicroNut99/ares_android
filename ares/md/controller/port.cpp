@@ -30,7 +30,7 @@ auto ControllerPort::allocate(string name) -> Node::Peripheral {
 }
 
 auto ControllerPort::update() -> void {
-  if(linkCable.side && this == &controllerPort2) {
+  if(linkCable.active && this == &controllerPort2) {
     n8 outputMask = 0x80 | control;
     linkCable.drive(control, dataLatch);
     dataLines = linkCable.lines() & ~outputMask | dataLatch & outputMask;
@@ -46,7 +46,7 @@ auto ControllerPort::update() -> void {
 }
 
 auto ControllerPort::power(bool reset) -> void {
-  if(this == &controllerPort2) linkCable.open();
+  if(this == &controllerPort2) linkCable.environment();
   if(!reset) {
     control        = 0x00;
     dataLatch      = 0x7f;

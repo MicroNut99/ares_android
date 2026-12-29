@@ -51,6 +51,8 @@ auto makeRamCartPak(u32 slot, const std::vector<u8>& launcher, string& cartFile,
   const u32 size = 16_MiB;
   u32 type = forceType >= 0 ? (u32)forceType : settings.megadrive.ramCartType;
   cartFile = ramCartLocation(slot, type);
+  //two consoles on the link cable have two carts: the second window keeps a file of its own
+  if(ares::MegaDrive::linkCableSide() == 2) cartFile = {cartFile.trimRight(".ram", 1L), " (link cable, console 2).ram"};
   auto ramCart = std::make_shared<vfs::directory>();
   const bool everdrive = type == 1 || type == 2;
   ramCart->setAttribute("title", type == 2 ? "Mega EverDrive X7" : type == 1 ? "Mega EverDrive PRO" : "RAM Cart");
@@ -146,6 +148,7 @@ MegaCD32X::MegaCD32X() {
 }
 
 auto MegaCD32X::load() -> LoadResult {
+  ares::MegaDrive::option("Link Cable", settings.megadrive.linkCable);  //(first: which console this window is)
   game = mia::Medium::create("Mega CD");
   string location = Emulator::load(game, configuration.game);
   if(!location) return noFileSelected;

@@ -33,6 +33,8 @@ namespace ares::MegaDrive {
   auto enumerate() -> std::vector<string>;
   auto load(Node::System& node, string name) -> bool;
   auto option(string name, string value) -> bool;
+  auto linkCableSide() -> u32;        //0 no link cable, else console 1 or 2 (controller/link-cable.hpp)
+  auto linkCableConnected() -> bool;
 
   enum : u32 {
     Byte = 0,
