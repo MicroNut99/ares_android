@@ -1,5 +1,10 @@
 # ares CD32X
 
+> **New in v1.21 (29 Dec 2026):** the **link cable**: [two windows on one computer](#link-cable-two-consoles-in-two-windows)
+> or [two computers over the network](#link-cable-over-the-network-two-computers); the cart cores of DOOM32X_SDFX kit 7,
+> DevilutionX_32X_SDFX (`dvfx3`-`dvfx5`) and [OutRun CD32X kits 15 and 16](#outrun-cd32xs-core-kits-15-and-16-v121-29-dec-2026);
+> the EverDrive PRO's timer counts milliseconds.
+>
 > **New in v1.18 (22 Dec 2026):** every working branch merged into main; **SD card controllers** - the Mega EverDrive
 > PRO's MCU (a folder as the card) and the **Mega EverDrive X7** (Settings → Options → *Mega EverDrive X7*; its SD card
 > by SPI: a card image or a folder, from public notes, unproven on a console) - choose the card in Settings → Options →
@@ -278,6 +283,17 @@ voice. ares models it as the rbf model `doomsfx` - the C definition the RTL equa
 - What ares did not show: V18's crackling in busy scenes on the console (six voices and the music, each at the core's
   full scale, into the mix's clamp) - the model clamps the same way, but no test here played a busy scene.
 
+### OutRun CD32X's core, kits 15 and 16 (v1.21, 29 Dec 2026)
+
+The renderer core `orfx` also plays OutRun's FM effects (the start signals, the checkpoint chime, the beeps, the coin)
+from the cart's second memory chip, so they sound with no Sega CD, over MD+'s music. The model is the definition the RTL
+is checked against (`board/orfx/orfx_snd.h`): four voices, 44,100 Hz, 16-bit stereo; an effect is one console read of
+`0x3D3A00 + 2c`; status word 19 (`0x3D3026`) has the voices playing and the commands taken.
+
+- Kit 15 (`orfx15`) and kit 16 (`orfx16`) are known by the SHA-256 of their `mega-pro.rbf`. **Kit 15 played the effects
+  from wrong addresses on the console**; ares does not model that fault, so kit 15 sounds right here. Use kit 16.
+- `ARES_ORFX_SND_LOG=1` prints each effect the game asks for, `ARES_ORFX_KIT=15` or `16` picks the kit.
+
 ### Error traps and injected faults (11 Nov 2026)
 
 ares answers every read at once, has no address glitches, loses no word on the bus and has no MCU taking the cart's
@@ -368,8 +384,8 @@ a read of the PSRAM the SD card's copy is filling. `DVFX_TRACE=1` prints each pi
 The EverDrive's MCU (`edio.hpp`) now does `CMD_F_FRD_MEM` 0xCB, the bulk copy from the card (BootCamp docs/15): the
 file's bytes into the PSRAM at the FCI address, busy for the console's ~5,000 KB/s + 1 ms a command (`ARES_EDIO_KBS`),
 SYSSTAT's strobe (bit 3, toggling at each read) and busy bit (bit 1) as krikzz's `ed_halt_app` waits for them; an
-SH2 cart read while the copy runs reads 0xD0D0, as the console's do, with `[edio TRAP]`. The MCU's TIMER is still a
-step per read, so the 68000's own timings of a copy mean nothing here. Run: the ROM with `mega-pro.rbf` and
+SH2 cart read while the copy runs reads 0xD0D0, as the console's do, with `[edio TRAP]`. The MCU's TIMER counts
+milliseconds from v1.21 (before, a step per read). Run: the ROM with `mega-pro.rbf` and
 `mega-pro.rbf.ares` beside it, `--machine 32x --ramcart-type everdrive`, `ARES_EDIO_SD=<the card's folder>`.
 DevilutionCD32X's `tests/dvtest` (DVTEST 1) runs to DONE here: 2,539 frames played, 169 pictures read back, all equal
 to the PC model's; four SD copies while the renderer draws, both right. A green run here is never a console pass.
@@ -407,7 +423,7 @@ renderer, the sound core (`dvsfx`: effects, speech, the music's stream), the lig
   level 20 6.7 s, the card's copies 0.1-0.3 s of each. The town's load agrees; a dungeon's load is the SH2 making
   the level on both. Older videos, panel off to panel on, the fades in it: Diablo town -> level 1 5.4 s, Hellfire
   town -> level 17 10.2 s, town -> level 24 9.9 s.
-- *Not modelled:* the MCU's TIMER (a step a read); the renderer's time a picture beyond `DVFX_FRAME_US`; the sound
+- *Not modelled:* the renderer's time a picture beyond `DVFX_FRAME_US`; the sound
   core's and the store's own busy times.
 A green run here is never a console pass.
 

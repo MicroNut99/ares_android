@@ -2,6 +2,12 @@
 
 [![License: ISC](https://img.shields.io/badge/License-ISC-blue.svg)](https://github.com/higan-emu/ares/blob/master/LICENSE)
 
+> **New in v1.21 (29 Dec 2026):** a **link cable** between two consoles: two ares windows on one computer, or **two
+> computers over the network** (Settings → Options → *Link cable*). OutRun CD32X's linked race and DOOM32X_SDFX's co-op
+> run on it in ares; the network link has not run between two real computers yet. And the newest cart cores:
+> DOOM32X_SDFX's sound core kit 7, DevilutionX_32X_SDFX's up to step 13 (`dvfx5`), OutRun CD32X's kits 15 and 16.
+> Details: [README-CD32X.md, "Link cable"](README-CD32X.md#link-cable-two-consoles-in-two-windows).
+>
 > **New in v1.20 (25 Dec 2026):** the Mega EverDrive PRO's **sound core of DOOM32X_SDFX and OpenLara32X_SDFX at kit 6**:
 > 6 effect voices and music **streamed from the SD card in stereo at 44,100 Hz**, no Sega CD. Its `mega-pro.rbf` (kit 3
 > to kit 6) is known by its SHA-256: give ares the game's folder as the card and start the `.32x`. Both games run on
@@ -19,7 +25,7 @@
 > test tool) and every build and command-line switch: **[README-CD32X.md](README-CD32X.md)**.
 > Downloads: the `cd32x-latest` (Windows, Linux) and `android-latest` (Android) releases, and the numbered `cd32x-v*` releases
 > (Windows, Linux, Android; v1.13: MD+ plays its music from the SD card; v1.14: Super Hang-On CD32X FX's cart core,
-> the EverDrive's SD-card I/O; v1.15: the M92 cart core of R-Type Leo / Gunforce2 32X MD+FX, its game RAM and saves; v1.16: Sapphire CD32X's cart core, `sapx`, and its console timing; v1.17: R-Type Leo / Gunforce2 32X MD+FX play - `m92host` beside ares; v1.18: every branch in main, SD card controllers - the PRO's MCU and the X7's SPI; v1.19: the X7's SD card as the console has it; v1.20: the DOOM32X_SDFX / OpenLara32X_SDFX sound core at kit 6, music streamed from the SD card).
+> the EverDrive's SD-card I/O; v1.15: the M92 cart core of R-Type Leo / Gunforce2 32X MD+FX, its game RAM and saves; v1.16: Sapphire CD32X's cart core, `sapx`, and its console timing; v1.17: R-Type Leo / Gunforce2 32X MD+FX play - `m92host` beside ares; v1.18: every branch in main, SD card controllers - the PRO's MCU and the X7's SPI; v1.19: the X7's SD card as the console has it; v1.20: the DOOM32X_SDFX / OpenLara32X_SDFX sound core at kit 6, music streamed from the SD card; v1.21: the link cable - two windows or two computers -, the cart cores of DOOM32X_SDFX kit 7, DevilutionX_32X_SDFX and OutRun CD32X kit 16).
 > The Mega EverDrive X7 with a 32X, as measured on the console (ares models its mapper, and from v1.19 its SD card by the registers the console has): **[README-EVERDRIVE-X7.md](README-EVERDRIVE-X7.md)**.
 > SEGA CD32X by MicroNut99 2026. The rest of this page is upstream ares' README.
 
