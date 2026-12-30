@@ -2499,7 +2499,9 @@ struct EverDrivePro : Interface {
       n16 v;
       if(dvRead((u32)(n22)address, v)) return v;
     }
-    if(!cpu.active() && edio.copying()) {   //(edio: the MCU is copying from the SD card into the PSRAM)
+    //(edio: the MCU is copying from the SD card. Only the chip it writes to is taken: an SH2 read banks 0-15 right while a copy
+    //went into banks 16-19 - console, 29 Dec 2026, SDCard-DeepStorage writeprobe run 5E32. A copy into the SRAM chip: not measured, as before)
+    if(!cpu.active() && edio.copying() && ((edio.copyAddr >> 23 & 3) >= 2 || (edio.copyAddr >> 23 & 1) == (u32)(bank[(u32)(n22)address >> 19 & 7] >= 16))) {
       static bool said = false;
       if(!said) { said = true; print("[edio TRAP] an SH2 read the cart (", hex((u32)(n22)address, 6L), ") while the SD card's copy ran: on the console it reads rubbish (0xD0D0) - BootCamp docs/15 rule 3\n"); }
       return (n16)0xd0d0;

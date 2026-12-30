@@ -14,7 +14,7 @@
 //board's 'bulk' hook - and is busy for the console's measured rate, ~5,000 KB/s (2 MB in 404 ms) plus 1 ms a command
 //(ARES_EDIO_KBS overrides the rate). SYSSTAT is 0x55A0 | bit 3, a strobe that toggles at each read, | bit 1 while the
 //copy runs: krikzz's ed_halt_app waits for 55A8 then 55A0 with bit 1 clear. The board answers the SH2s' cart reads
-//with rubbish (0xD0D0, as the console's) while a copy runs (docs/15 rule 3) and says so ("[edio TRAP]").
+//with rubbish (0xD0D0, as the console's) while a copy runs into the same 8 MB chip (docs/15 rule 3) and says so ("[edio TRAP]").
 struct EdioModel {
   std::vector<u8> rx, tx;                     //rx: CPU -> MCU; tx: MCU -> CPU
   u8 lastStatus = 0;
