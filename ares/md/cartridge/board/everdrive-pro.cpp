@@ -1577,6 +1577,10 @@ struct EverDrivePro : Interface {
   }
   static auto edioFetch(void* ctx, u32 addr, u8* d, u32 n) -> void {   //the MCU's copy from the PSRAM to the SD card (FWR_MEM)
     auto& self = *(EverDrivePro*)ctx;
+    if((addr >> 23 & 3) == 2) {   //(the SRAM chip: doomsfx's ring)
+      for(u32 i : range(n)) { u32 b = (addr + i) & 0x7ffff; u16 w = self.dmRing.empty() ? 0 : self.dmRing[b >> 1]; d[i] = b & 1 ? w & 0xff : w >> 8; }
+      return;
+    }
     for(u32 i : range(n)) { u32 b = (addr + i) & 0xffffff; d[i] = b & 1 ? self.ram[b >> 1].byte(0) : self.ram[b >> 1].byte(1); }
   }
   static auto edioNow(void* ctx) -> u64 { return ((EverDrivePro*)ctx)->cfxNow() / 1000; }
@@ -2500,8 +2504,10 @@ struct EverDrivePro : Interface {
       if(dvRead((u32)(n22)address, v)) return v;
     }
     //(edio: the MCU is copying from the SD card. Only the chip it writes to is taken: an SH2 read banks 0-15 right while a copy
-    //went into banks 16-19 - console, 29 Dec 2026, SDCard-DeepStorage writeprobe run 5E32. A copy into the SRAM chip: not measured, as before)
-    if(!cpu.active() && edio.copying() && ((edio.copyAddr >> 23 & 3) >= 2 || (edio.copyAddr >> 23 & 1) == (u32)(bank[(u32)(n22)address >> 19 & 7] >= 16))) {
+    //went into banks 16-19 - console, 29 Dec 2026, SDCard-DeepStorage writeprobe run 5E32. A copy into the SRAM chip: not measured, as before;
+    //ARES_EDIO_SRAMFREE=1 lets the SH2s read on then)
+    static const bool sramFree = getenv("ARES_EDIO_SRAMFREE") != nullptr;
+    if(!cpu.active() && edio.copying() && !(sramFree && (edio.copyAddr >> 23 & 3) == 2) && ((edio.copyAddr >> 23 & 3) >= 2 || (edio.copyAddr >> 23 & 1) == (u32)(bank[(u32)(n22)address >> 19 & 7] >= 16))) {
       static bool said = false;
       if(!said) { said = true; print("[edio TRAP] an SH2 read the cart (", hex((u32)(n22)address, 6L), ") while the SD card's copy ran: on the console it reads rubbish (0xD0D0) - BootCamp docs/15 rule 3\n"); }
       return (n16)0xd0d0;

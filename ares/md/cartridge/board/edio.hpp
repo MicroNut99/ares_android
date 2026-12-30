@@ -75,6 +75,9 @@ struct EdioModel {
     s.assign(rx.begin() + i + 2, rx.begin() + i + 2 + n); return true;
   }
 
+  static auto crc(u32 c, const u8* d, u32 n) -> u32 {
+    c = ~c; while(n--) { c ^= *d++; for(int k = 0; k < 8; k++) c = c & 1 ? c >> 1 ^ 0xedb88320 : c >> 1; } return ~c;
+  }
   auto run() -> void {
     for(;;) {
       if(wrLeft) {                                         //a FWR's data: a block at a time, an answer before each
@@ -159,6 +162,26 @@ struct EdioModel {
         u64 now = nowUs ? nowUs(ctx) : 0;
         copyUntil = now + 1000 + (u64)n * 1000000 / (kbs * 1024); copyAddr = addr; copyLen = n; copies++;
         if(log) printf("[edio] FWR_MEM %06x %u -> %u, busy %u us\n", addr, n, lastStatus, (u32)(copyUntil - now));
+        break;
+      }
+      case 0x1d: {   //MEM_CRC: address, length, the sum to go on from (the cart's memory; which CRC the MCU has is not known: the zip one here)
+        if(!have(16)) return;
+        const u32 addr = u32at(4), n = u32at(8), base = u32at(12); drop(16);
+        std::vector<u8> b(n, 0); if(fetch) fetch(ctx, addr, b.data(), n);
+        const u32 c = crc(base, b.data(), n);
+        u64 now = nowUs ? nowUs(ctx) : 0; copyUntil = now + 1000 + (u64)n * 1000000 / (5000 * 1024); copyAddr = addr; copyLen = n;
+        put(c >> 24); put(c >> 16); put(c >> 8); put(c);
+        if(log) printf("[edio] MEM_CRC %06x %u -> %08x\n", addr, n, c);
+        break;
+      }
+      case 0xd1: {   //FCRC: length, the sum to go on from - of the open file, from its place
+        if(!have(12)) return;
+        const u32 n = u32at(4), base = u32at(8); drop(12);
+        if(!file) { put(4); break; }
+        std::vector<u8> b(n, 0); size_t got = fread(b.data(), 1, n, file);
+        const u32 c = crc(base, b.data(), (u32)got);
+        put(0); put(c >> 24); put(c >> 16); put(c >> 8); put(c); lastStatus = 0;
+        if(log) printf("[edio] FCRC %u (%zu) -> %08x\n", n, got, c);
         break;
       }
       case 0xce: drop(4); if(file) { fclose(file); file = nullptr; } lastStatus = 0; if(log) printf("[edio] FCLOSE\n"); break;
