@@ -2503,11 +2503,16 @@ struct EverDrivePro : Interface {
       n16 v;
       if(dvRead((u32)(n22)address, v)) return v;
     }
+    if(dmOn && bank[(u32)(n22)address >> 19 & 7] >= 16) {   //(doomsfx: map_doomsfx.sv gives the second PSRAM's pins to the core - no CPU
+      //can read or write banks 16-31 with it; the console's TRMUSIC1 read 2 MB there wrong, run 5E40)
+      static bool said = false;
+      if(!said) { said = true; print("[doomsfx TRAP] a CPU read bank ", (u32)bank[(u32)(n22)address >> 19 & 7], ": the sound core has that chip, on the console the word is not the bank's\n"); }
+      return (n16)0xd0d0;
+    }
     //(edio: the MCU is copying from the SD card. Only the chip it writes to is taken: an SH2 read banks 0-15 right while a copy
-    //went into banks 16-19 - console, 29 Dec 2026, SDCard-DeepStorage writeprobe run 5E32. A copy into the SRAM chip: not measured, as before;
-    //ARES_EDIO_SRAMFREE=1 lets the SH2s read on then)
-    static const bool sramFree = getenv("ARES_EDIO_SRAMFREE") != nullptr;
-    if(!cpu.active() && edio.copying() && !(sramFree && (edio.copyAddr >> 23 & 3) == 2) && ((edio.copyAddr >> 23 & 3) >= 2 || (edio.copyAddr >> 23 & 1) == (u32)(bank[(u32)(n22)address >> 19 & 7] >= 16))) {
+    //went into banks 16-19 (console, 29 Dec 2026, SDCard-DeepStorage writeprobe run 5E32), and while it went into the SRAM chip:
+    //0 of 25 million words wrong (TRMUSIC1, run 5E40))
+    if(!cpu.active() && edio.copying() && (edio.copyAddr >> 23 & 3) < 2 && (edio.copyAddr >> 23 & 1) == (u32)(bank[(u32)(n22)address >> 19 & 7] >= 16)) {
       static bool said = false;
       if(!said) { said = true; print("[edio TRAP] an SH2 read the cart (", hex((u32)(n22)address, 6L), ") while the SD card's copy ran: on the console it reads rubbish (0xD0D0) - BootCamp docs/15 rule 3\n"); }
       return (n16)0xd0d0;
