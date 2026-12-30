@@ -1575,6 +1575,10 @@ struct EverDrivePro : Interface {
     self.invalidate(addr & 0xffffff, n);
     if((addr & 0xffffff) + n > 0xe00000) print("[edio TRAP] the SD card's copy reached ", hex(addr + n, 6L), ": banks 28-31 are never used\n");
   }
+  static auto edioFetch(void* ctx, u32 addr, u8* d, u32 n) -> void {   //the MCU's copy from the PSRAM to the SD card (FWR_MEM)
+    auto& self = *(EverDrivePro*)ctx;
+    for(u32 i : range(n)) { u32 b = (addr + i) & 0xffffff; d[i] = b & 1 ? self.ram[b >> 1].byte(0) : self.ram[b >> 1].byte(1); }
+  }
   static auto edioNow(void* ctx) -> u64 { return ((EverDrivePro*)ctx)->cfxNow() / 1000; }
 
   //Mega Man X CD32X (MicroNut99/MegaManX_CD32X fpga/mapper/map_mmx, its docs/05-06): the 'mmx' configuration (a
@@ -2045,7 +2049,7 @@ struct EverDrivePro : Interface {
       dsStream->setFrequency(44100);
       print("[EverDrive PRO] ", rbfModel, ": DevilutionCD32X FX's sound core (the model", dsKit3 ? ", kit 3: the music stream" : ", as kit 2", ") beside the renderer\n");
     }
-    edio.ctx = this; edio.bulk = &EverDrivePro::edioBulk; edio.nowUs = &EverDrivePro::edioNow;
+    edio.ctx = this; edio.bulk = &EverDrivePro::edioBulk; edio.fetch = &EverDrivePro::edioFetch; edio.nowUs = &EverDrivePro::edioNow;
     dmOn = rbfModel == "doomsfx";
     if(dmOn) {
       if(!dm) dm = new sfx_t;

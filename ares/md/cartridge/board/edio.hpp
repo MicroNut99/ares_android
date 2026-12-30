@@ -6,7 +6,9 @@
 //The card is a folder: ARES_EDIO_SD (default: none - every file command fails with 4, "no file", as a card without
 //the file).  The ROM's path on it: ARES_EDIO_ROM (default /SHFX.32X).  ARES_EDIO_LOG=1 prints each command.
 //Registers: +1 FIFODATA (byte), +2 FIFOSTAT (bit 15 = nothing for the CPU to read, bits 10-0 the bytes there),
-//+4 SYSSTAT, +6 TIMER (ms).  0x22 USB_WR goes to the file ARES_EDIO_USB if set.  Not modelled: FWR_MEM, USB reads, RTC.
+//+4 SYSSTAT, +6 TIMER (ms).  0x22 USB_WR goes to the file ARES_EDIO_USB if set.  Not modelled: USB reads, RTC.
+//(29 Dec 2026) 0xCD FWR_MEM, the copy the other way: the cart's memory into the file, through the board's 'fetch' hook, busy
+//as a FRD_MEM is (the console's rate for it: not measured yet). DIR_MK makes the folder; FOPN 0x30 writes at the end.
 //(dvfx branch, DevilutionCD32X FX_04.md, 21 Dec 2026) 0xCB FRD_MEM, the bulk copy (BootCamp docs/15): the MCU writes the
 //file's next bytes straight into the cart's PSRAM at an FCI address (bank x 0x80000 = the cart's byte address) - the
 //board's 'bulk' hook - and is busy for the console's measured rate, ~5,000 KB/s (2 MB in 404 ms) plus 1 ms a command
@@ -24,6 +26,7 @@ struct EdioModel {
   //the bulk copy: the board's hooks (its PSRAM, its clock in microseconds)
   void* ctx = nullptr;
   void (*bulk)(void* ctx, u32 addr, const u8* data, u32 n) = nullptr;
+  void (*fetch)(void* ctx, u32 addr, u8* data, u32 n) = nullptr;
   u64 (*nowUs)(void* ctx) = nullptr;
   u64 copyUntil = 0; u32 copyAddr = 0, copyLen = 0; u64 copies = 0;
   u64 sramUs = 0;   //the time the copies to the SRAM chip (0x1000000) took, until the board takes it (doomsfx's stream)
@@ -92,7 +95,9 @@ struct EdioModel {
       case 0x10: drop(4); put(0xa5); put(lastStatus); if(log) printf("[edio] STATUS -> %u\n", lastStatus); break;
       case 0xc0: drop(4); lastStatus = 0; if(log) printf("[edio] DISK_INIT\n"); break;
       case 0xc5: if(!strAt(5, s)) return; drop(7 + s.size()); lastStatus = sdRoot.empty() ? 4 : 0; if(log) printf("[edio] DIR_LD %s\n", s.c_str()); break;
-      case 0xd2: if(!strAt(4, s)) return; drop(6 + s.size()); lastStatus = 0; 
+      case 0xd2: if(!strAt(4, s)) return; drop(6 + s.size());
+        if(sdRoot.empty()) lastStatus = 4;
+        else { std::error_code e; bool there = std::filesystem::exists(host(s), e); lastStatus = there ? 8 : std::filesystem::create_directory(host(s), e) ? 0 : 4; }   //(8: FatFs' FR_EXIST)
         if(log) printf("[edio] DIR_MK %s\n", s.c_str()); break;
       case 0x31: if(!have(5)) return; drop(5); putStr(romPath); lastStatus = 0; if(log) printf("[edio] ROM_PATH -> %s\n", romPath.c_str()); break;
       case 0xc9: {
@@ -105,6 +110,7 @@ struct EdioModel {
           else file = fopen(h.c_str(), "rb");
           if(!file && (mode & 0x02) && (mode & 0x10)) file = fopen(h.c_str(), "w+b");
           if(file && (mode & 0x30) == 0x10) fseek(file, 0, SEEK_SET);
+          if(file && (mode & 0x30) == 0x30) fseek(file, 0, SEEK_END);
         }
         lastStatus = file ? 0 : 4;
         if(log) printf("[edio] FOPN %s mode %02x -> %u\n", s.c_str(), mode, lastStatus);
@@ -141,6 +147,18 @@ struct EdioModel {
         if((addr >> 23 & 3) == 2) sramUs += copyUntil - now;
         lastStatus = 0;   //(a short read: the MCU copies what there is)
         if(log) printf("[edio] FRD_MEM %06x %u (%zu), busy %u us\n", addr, n, got, (u32)(copyUntil - now));
+        break;
+      }
+      case 0xcd: {   //FWR_MEM: address, length (bytes)
+        if(!have(12)) return;
+        const u32 addr = u32at(4), n = u32at(8); drop(12);
+        if(!file || !fetch) { lastStatus = 4; if(log) printf("[edio] FWR_MEM %06x %u: no file\n", addr, n); break; }
+        std::vector<u8> b(n, 0); fetch(ctx, addr, b.data(), n);
+        lastStatus = fwrite(b.data(), 1, n, file) == n ? 0 : 1; fflush(file);
+        static u64 kbs = [] { auto e = getenv("ARES_EDIO_KBS"); return e && atoi(e) > 0 ? (u64)atoi(e) : (u64)5000; }();
+        u64 now = nowUs ? nowUs(ctx) : 0;
+        copyUntil = now + 1000 + (u64)n * 1000000 / (kbs * 1024); copyAddr = addr; copyLen = n; copies++;
+        if(log) printf("[edio] FWR_MEM %06x %u -> %u, busy %u us\n", addr, n, lastStatus, (u32)(copyUntil - now));
         break;
       }
       case 0xce: drop(4); if(file) { fclose(file); file = nullptr; } lastStatus = 0; if(log) printf("[edio] FCLOSE\n"); break;

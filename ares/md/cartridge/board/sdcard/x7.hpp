@@ -10,6 +10,8 @@
 //            With configuration bits 1 + 2 (16-bit auto-read) a read gives the latched word (the first byte in D15-D8)
 //            and fetches the next two bytes: the first read after the mode is turned on is a dummy, and by the time a
 //            sector's 256 words are read the mode has taken its CRC. A write in that mode is a fault ([X7SD TRAP]).
+//            With bit 1 alone (16-bit) a write clocks a word out and in, a read gives the word (the X5 on the console, 29 Dec
+//            2026: x5probe, read right that way; writing data that way: SDCard-DeepStorage writeprobe, not run there yet).
 //  0xA130E4  status (read): 0x400D on the console.
 //  0xA130E6  configuration. Bit 0: 1 = the card not selected; bits 1 + 2: 16-bit auto-read. Read back 0x0001 at the start.
 //
@@ -50,7 +52,8 @@ struct X7Sd {
     n16 v = data;
     switch(address & 0xe) {
     case 0x0:
-      if(autoRead()) { v = latch; u8 h = card.transfer(0xff), l = card.transfer(0xff); latch = h << 8 | l; }
+      if((cfg & CfgAuto) == 1 << 1) v = latch;
+      else if(autoRead()) { v = latch; u8 h = card.transfer(0xff), l = card.transfer(0xff); latch = h << 8 | l; }
       else v = last;
       break;
     case 0x4: v = (image.sectors() ? 0x4000 : 0x0000) | 0x000d; break;   //(without a card: assumed)
@@ -64,6 +67,9 @@ struct X7Sd {
     if(log) printf("[X7] w %06x %04x %d%d\n", address, (u32)data, (int)upper, (int)lower);
     switch(address & 0xe) {
     case 0x0:
+      if((cfg & CfgAuto) == 1 << 1) {   //the 16-bit mode alone: a write clocks a word, high byte first; a read gives the word back
+        u8 h = card.transfer(data >> 8), l = card.transfer(data); latch = h << 8 | l; break;
+      }
       if(autoRead()) { static u32 n; if(n++ < 4) fprintf(stderr, "[X7SD TRAP] a write to 0xA130E0 in the auto-read mode\n"); }
       last = card.transfer(data & 0xff);
       break;

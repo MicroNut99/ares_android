@@ -13,6 +13,7 @@
 #include <thread>
 #include <atomic>
 #include <functional>
+#include <filesystem>
 
 #include <qon/qon.h>
 #include <qon/qoi2.h>
