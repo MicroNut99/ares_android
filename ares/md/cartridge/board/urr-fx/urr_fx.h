@@ -46,6 +46,15 @@
                 the sum of its lights (to 15), in the colour of its brightest: tile LIGHT_BASE + level - 1
                 (15 dithered steps in colours 8-15 of the palette of its colour)
      status bit 6: a light is on
+     v7 (U-R-R v139): THE STARFIELD and THE GLOWS' place for the 68000
+     0x2F       the stars: bit 15 on, bits 14:0 the time (frames; the game counts them).  128 stars of the
+                engine's own (stars.inc: x0 0-511, y0 0-255, vx, vy in 1/64 px a frame, colour 0-3) at
+                x = (x0 + (vx * t >> 6)) & 511, y = (y0 + (vy * t >> 6)) & 255 - those on the screen go in the
+                particles' map where it is empty (under the particles), drawn in NT_B where there is no glow or
+                light: tile STAR_BASE + colour * 64 + (y & 7) * 8 + (x & 7), palette 2.  status bit 7: stars on
+     0xC0-0xFF  16 glows for the 68000 (it reads them back and places Mega Drive sprites: the engine draws
+                nothing for them): x, y (screen px, signed), bit 15 on | bit 2 small | bits 1:0 strength, (spare).
+                At once, like the lights.  Read: 0x3FF080 + 2n = register 0xC0 + n
    The 68000 copies the outputs to VRAM; the tiles they name (rings, glow) are its library
    (tools/make_fxlib.py: RING_BASE, GLOW_BASE, TXT_BASE below must match). */
 #pragma once
@@ -54,7 +63,7 @@
 
 namespace urrfx {
 
-enum { RING_BASE = 32, GLOW_BASE = 496, TXT_BASE = 544, PART_BASE = 736, LIGHT_BASE = 800, NREG = 128, NPART = 512, NLIGHT = 16, VERSION = 6 };   /* v3 (U-R-R v110): rounder rings; v4 (v120): letters of their own; v5 (v123): solar storms */
+enum { RING_BASE = 32, GLOW_BASE = 496, TXT_BASE = 544, PART_BASE = 736, LIGHT_BASE = 800, STAR_BASE = 816, NREG = 128, NPART = 512, NLIGHT = 16, NSTAR = 128, VERSION = 7 };   /* v3 (U-R-R v110): rounder rings; v4 (v120): letters of their own; v5 (v123): solar storms */
 enum { NT_W = 40, NT_H = 28, NT_N = NT_W * NT_H, HS_N = 448, TXT_W = 3072 };
 
 static const signed char sin8s_tab[256] = {
@@ -62,6 +71,9 @@ static const signed char sin8s_tab[256] = {
 };
 static const unsigned char font57[64][7] = {
 #include "font57.inc"
+};
+static const short stars_tab[128][5] = {          /* v7: x0, y0, vx, vy, colour */
+#include "stars.inc"
 };
 
 static inline uint32_t isqrt22(uint32_t v) {      /* floor(sqrt(v)), v < 2^22: 11 steps, as the Verilog */
@@ -102,8 +114,9 @@ struct Engine {
     uint16_t nta[NT_N], ntb[NT_N], hs[HS_N], txt[TXT_W];
     Part P[NPART];
     uint16_t pptr, lfsr, lastseq, hits, alive;
-    uint8_t pmap[NT_N];
+    uint16_t pmap[NT_N];                             /* v7: 1-64 a particle, 65-320 a star */
     uint16_t lt[4 * NLIGHT];                         /* v6: the lights (live) */
+    uint16_t gs[64];                                 /* v7: the glows (live; the 68000 reads them) */
 
     void reset() { memset(this, 0, sizeof *this); lfsr = 0xACE1; }
     Engine() { reset(); }
@@ -116,7 +129,7 @@ struct Engine {
     bool lights_on() const { for (int n = 0; n < NLIGHT; n++) if (lt[4 * n + 2] & 255) return true; return false; }
 
     uint16_t status() const {
-        return (uint16_t)((renders & 255) << 8 | lights_on() << 6 | (alive != 0) << 5 | text_on() << 4 | ripple_on() << 3 | glow_on() << 2 | rings_on() << 1);
+        return (uint16_t)((renders & 255) << 8 | stars_on() << 7 | lights_on() << 6 | (alive != 0) << 5 | text_on() << 4 | ripple_on() << 3 | glow_on() << 2 | rings_on() << 1);
     }
 
     /* a 16-bit cartridge read at a byte address in 0x3F8000-0x3FFFFF */
@@ -129,7 +142,7 @@ struct Engine {
             case 3: return lastcmd; case 4: return ncmd; case 5: return (uint16_t)(tick >> 16);
             case 6: return status(); case 7: return reg[0x2D]; case 8: return reg[0x2E];
             case 9: return hits; case 10: return alive;
-            default: return 0;
+            default: { int n = (a - 0x7000) >> 1; return n >= 64 && n < 128 ? gs[n - 64] : 0; }   /* v7 */
             }
         }
         if (a < 0x0000 + 2 * NT_N) return nta[a >> 1];
@@ -145,6 +158,7 @@ struct Engine {
         else if (v < 0x200) lo = (uint8_t)v;
         else if (v < 0x300) { uint16_t w = (uint16_t)((v & 255) << 8 | lo);
                               if (sel < NREG) live[sel] = w; else if (sel < 0xC0) lt[sel - 0x80] = w;   /* v6 */
+                              else gs[sel - 0xC0] = w;                                                    /* v7 */
                               sel++; }
         else if (v == 0x300) render();
         else if (v == 0x301) { memset(nta, 0, sizeof nta); memset(ntb, 0, sizeof ntb); memset(hs, 0, sizeof hs); memset(txt, 0, sizeof txt);
@@ -166,6 +180,18 @@ struct Engine {
        step: curling (its velocity turned by 1/16 each step, one way or the other), older, gone when old or
        off the screen, or counted when it touches the player; drawn into pmap: in its 8 x 8 cell, a dot at
        one of 4 x 4 places, as hot as it is young (PART_BASE + heat * 16 + place) */
+    bool stars_on() const { return (reg[0x2F] & 0x8000) != 0; }
+    void stars() {                                     /* v7: under the particles, where the map is empty */
+        if (!stars_on()) return;
+        int t = reg[0x2F] & 0x7FFF;
+        for (int i = 0; i < NSTAR; i++) {
+            int x = (stars_tab[i][0] + asr(stars_tab[i][2] * t, 6)) & 511;
+            int y = (stars_tab[i][1] + asr(stars_tab[i][3] * t, 6)) & 255;
+            if (x >= 320 || y >= 224) continue;
+            uint16_t &m = pmap[(y >> 3) * NT_W + (x >> 3)];
+            if (!m) m = (uint16_t)(65 + stars_tab[i][4] * 64 + (y & 7) * 8 + (x & 7));
+        }
+    }
     void particles() {
         for (int e = 0; e < 6; e++) {
             int n = reg[0x63 + 4 * e] & 15;
@@ -196,7 +222,7 @@ struct Engine {
             alive++;
             if (xp >= 0 && xp < 320 && yp >= 0 && yp < 224) {
                 int heat = p.life >= 48 ? 3 : p.life >= 24 ? 2 : p.life >= 10 ? 1 : 0;
-                pmap[(yp >> 3) * NT_W + (xp >> 3)] = (uint8_t)(1 + heat * 16 + ((xp >> 1) & 3) + (((yp >> 1) & 3) << 2));
+                pmap[(yp >> 3) * NT_W + (xp >> 3)] = (uint16_t)(1 + heat * 16 + ((xp >> 1) & 3) + (((yp >> 1) & 3) << 2));
             }
         }
     }
@@ -224,6 +250,7 @@ struct Engine {
             pmap[cy * NT_W + cx] = 0;
         }
         particles();
+        stars();
         /* NT_B: the glow, brightest in the middle, 30 half-steps (library tiles: two colours dithered) */
         for (int cy = 0; cy < NT_H; cy++) for (int cx = 0; cx < NT_W; cx++) {
             uint16_t e = 0;
@@ -256,7 +283,8 @@ struct Engine {
                 if (sum > 15) sum = 15;
                 if (sum) e = (uint16_t)(bpal << 13 | (LIGHT_BASE + sum - 1));
             }
-            if (!e && pmap[cy * NT_W + cx]) e = (uint16_t)(PART_BASE + pmap[cy * NT_W + cx] - 1);   /* v5 */
+            int pm = pmap[cy * NT_W + cx];
+            if (!e && pm) e = pm <= 64 ? (uint16_t)(PART_BASE + pm - 1) : (uint16_t)(2 << 13 | (STAR_BASE + pm - 65));   /* v5; v7 */
             ntb[cy * NT_W + cx] = e;
         }
         /* HS: the ripple - every line round the centre line slides by a sine, fading out to the extent */

@@ -440,7 +440,7 @@ SHADOW=1` (frames, model draws, uploads, every latch / counter / window read). A
 --machine 32x --ramcart-type everdrive --ramcart ed.ram --frames 1500` with build 10's `mega-pro.rbf` beside it
 (PICTURE RIGHT, WRONG 0, the slave SH2 reading throughout - as on the console, 21 Nov 2026).
 
-**U-R-R's engine (in main since v1.7; engine version 3 since v1.8; version 5 since 12 Nov 2026; version 6 since 16 Nov 2026).** U-R-R (MicroNut99/rev32xcd, `cartridge/`) is a plain 32X cartridge
+**U-R-R's engine (in main since v1.7; engine version 3 since v1.8; version 5 since 12 Nov 2026; version 6 since 16 Nov 2026; version 7 since 31 Dec 2026).** U-R-R (MicroNut99/rev32xcd, `cartridge/`) is a plain 32X cartridge
 **Jumping Flash's geometry engine (branch `jfgeo-rbf`).** JumpingFlash_CD32X's 14 MB EverDrive PRO with
 FPGA build (`JFFPGA=1`): its `mega-pro.rbf` is krikzz's `map_ssf` plus a geometry engine that reads the stage
 in the PSRAM and writes finished triangle lists into its SRAM, read by the SH2s through window 3 (cart
@@ -455,14 +455,14 @@ ROM, not a launcher: its `mega-pro.rbf` is krikzz's `map_smd` plus U-R-R's engin
 the cart's last 32 KB (`0x3F8000-0x3FFFFF`) and draws the game's effects for the Genesis VDP (shockwave
 rings, glow + ripple, spinning lettering; engine v4: each letter its own motion; engine v5: the solar storms -
 512 particles off the burning stars, storm fronts, flares, a hit counter for the player; engine v6: 16 coloured
-lights - muzzle flash, shots, explosions - summed into plane B). ares models it with the game's own C++ reference model
+lights - muzzle flash, shots, explosions - summed into plane B; engine v7: the starfield). ares models it with the game's own C++ reference model
 (`ares/md/cartridge/board/urr-fx/urr_fx.h`, copied from `cartridge/fpga/model/`; the Verilog matches it bit
 for bit in simulation). It is **on whenever U-R-R's ROM is loaded** (its header title starts `U-R-R`) - as on
 the console with the `.rbf` beside the ROM; `URR_FPGA=0` turns it off (the game then runs as on any other
 cart), `URR_FPGA=1` forces it on for any 32X ROM.
 **Console-proven 8 Nov 2026** (U-R-R v111 with its engine v3.1 `mega-pro.rbf`). Version pairs: U-R-R v109 needs
 engine v2 (ares v1.7), U-R-R v110 on needs engine v3 (ares v1.8), v120 engine v4, v123 on engine v5 (main since
-12 Nov 2026: the storms, console-proven with U-R-R v124); with a lower engine version the game falls back to its
+12 Nov 2026: the storms, console-proven with U-R-R v124), v139 on engine v7 (31 Dec 2026: the engine's own starfield, `stars.inc`; checked with U-R-R v142 and THE WARP in `ares-headless`, console timing); with a lower engine version the game falls back to its
 own 32X effects for what that engine lacks (no storms, the letters still). The model has no address lines: what the console fix of v3.1 changed (the
 engine decodes A21-A15 only, because the 68000's reads through the 32X's 0x900000 bank window carry A23) is
 in the Verilog only, and the model's answers are the same.
